@@ -446,3 +446,13 @@ button { font: inherit; color: inherit; }
 .move-error { margin: 14px 0 0; color: var(--danger, #e58a96); font-size: 13px; line-height: 1.45; text-align: center; }
 .move-actions { display: flex; justify-content: space-between; width: 100%; gap: 10px; margin-top: 20px; }
 .move-actions .btn { height: 38px; min-width: 104px; border-radius: 10px; }
+
+.chip-role {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 210, 203, 0.45);
+  color: var(--mint);
+  font-size: 11px;
+  font-weight: 700;
+}

@@ -238,6 +238,21 @@ type Profile struct {
 	UserID        string `json:"user_id"`
 	Email         string `json:"email"`
 	Name          string `json:"name"`
+	Ops           struct {
+		Roles []string `json:"roles"`
+	} `json:"ops"`
+}
+
+func (p *Profile) Admin() bool {
+	if p == nil {
+		return false
+	}
+	for _, role := range p.Ops.Roles {
+		if role == "admin" || role == "superadmin" {
+			return true
+		}
+	}
+	return false
 }
 
 // Me asks the server whether a launcher session is still valid.

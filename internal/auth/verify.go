@@ -79,6 +79,7 @@ func (s *Service) verify(ifStale bool) State {
 	var api *APIError
 	switch {
 	case err == nil && p.UserID == cur.UserID:
+		s.admin = p.Admin()
 		email, name := first(p.Email, cur.Email), first(p.Name, cur.Name)
 		if email != cur.Email || name != cur.Name {
 			cur.Email, cur.Name, cur.UpdatedAt = email, name, s.now().UTC()

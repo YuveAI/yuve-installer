@@ -14,6 +14,7 @@ type State struct {
 	UserID   string `json:"userId,omitempty"`
 	Email    string `json:"email,omitempty"`
 	Name     string `json:"name,omitempty"`
+	Admin    bool   `json:"admin,omitempty"`
 	UserCode string `json:"userCode,omitempty"`
 	Error    string `json:"error,omitempty"`
 }
@@ -38,6 +39,7 @@ type Service struct {
 	verifyMu       sync.Mutex
 	verifiedToken  string
 	lastVerifiedAt time.Time
+	admin          bool
 	offline        bool
 }
 
@@ -68,7 +70,7 @@ func (s *Service) stateLocked() State {
 		}
 		return State{Status: "checking"}
 	}
-	return State{Status: "signed_in", UserID: c.UserID, Email: c.Email, Name: c.Name}
+	return State{Status: "signed_in", UserID: c.UserID, Email: c.Email, Name: c.Name, Admin: s.admin}
 }
 
 // BrowserURL adds the sign-in mode to the verification address.

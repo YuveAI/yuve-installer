@@ -373,8 +373,9 @@
     var initial = Array.from(String(label).trim())[0] || "Y";
     accountEl.innerHTML = '<button type="button" class="chip" data-auth="menu" aria-haspopup="menu" aria-expanded="false" title="' + esc(label) + '">' +
       '<span class="avatar" aria-hidden="true">' + esc(initial) + '</span><span class="chip-label">' + esc(label) + "</span>" +
+      (auth.admin ? '<span class="chip-role">Admin</span>' : '') +
       '<svg class="chip-caret" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 3.8 5 6.8l3-3" stroke="#8FA0A3" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-      '<div class="menu" role="menu" hidden><button type="button" role="menuitem" data-auth="account">Account</button>' +
+      '<div class="menu" role="menu" hidden><button type="button" role="menuitem" data-auth="account">Profile</button>' +
       '<button type="button" role="menuitem" class="danger" data-auth="signout">Sign out</button></div>';
   }
 
