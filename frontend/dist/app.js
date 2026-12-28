@@ -11,9 +11,9 @@
 
   var ICONS = {
     "yuve-harness":
-      '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="18" height="15" rx="3" stroke="#6ED2CB" stroke-width="1.6"/><path d="M7 9.5l3 2.5-3 2.5" stroke="#6ED2CB" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.5 14.5H17" stroke="#8F3443" stroke-width="1.8" stroke-linecap="round"/></svg>',
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="52" fill="#111617" stroke="#6ED2CB" stroke-width="7"/><g transform="translate(55.0 53.0) scale(1.180)"><path d="M14 16 L48 50 L14 84" fill="none" stroke="#6ED2CB" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/><path d="M58 84 H92" stroke="#E6F4F3" stroke-width="17" stroke-linecap="round"/></g><g transform="translate(148.72 144.87) scale(1.54)"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="6.0" stroke-linecap="round"/></g></svg>',
     "yuve-desktop":
-      '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="3" y="4.5" width="18" height="12.5" rx="3" stroke="#6ED2CB" stroke-width="1.6"/><path d="M9 20h6M12 17v3" stroke="#6ED2CB" stroke-width="1.6" stroke-linecap="round"/><path d="M7.5 9h6" stroke="#8F3443" stroke-width="1.8" stroke-linecap="round"/></svg>'
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256"><rect x="8" y="8" width="240" height="240" rx="52" fill="#111617" stroke="#6ED2CB" stroke-width="7"/><g transform="translate(12.80 13.80) scale(3.6)"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="5.5" stroke-linecap="round"/></g></svg>'
   };
   var DEFAULT_ICON =
     '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="5.5" stroke-linecap="round"/></svg>';

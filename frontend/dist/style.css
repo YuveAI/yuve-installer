@@ -107,13 +107,10 @@ button { font: inherit; color: inherit; }
   width: 46px;
   height: 46px;
   flex: none;
-  border-radius: 12px;
-  background: #111617;
-  border: 1px solid var(--border);
   display: grid;
   place-items: center;
 }
-.card-icon svg { width: 26px; height: 26px; display: block; }
+.card-icon svg { width: 46px; height: 46px; display: block; }
 
 .card-body { flex: 1; min-width: 0; }
 .card-title { display: flex; align-items: center; flex-wrap: nowrap; gap: 6px 8px; }
@@ -381,8 +378,8 @@ button { font: inherit; color: inherit; }
   .folder { height: 48px; padding-left: 16px; border-radius: 12px; }
   .products { gap: 16px; }
   .card { gap: 20px; padding: 26px 24px; border-radius: 16px; }
-  .card-icon { width: 56px; height: 56px; border-radius: 14px; }
-  .card-icon svg { width: 30px; height: 30px; }
+  .card-icon { width: 56px; height: 56px; }
+  .card-icon svg { width: 56px; height: 56px; }
   .card-name { font-size: 18px; }
   .card-desc { margin-top: 5px; font-size: 14.5px; }
   .badge { font-size: 12.5px; line-height: 20px; }
