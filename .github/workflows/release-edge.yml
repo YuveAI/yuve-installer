@@ -252,7 +252,7 @@ jobs:
           out="$RUNNER_TEMP/release"
           cp catalog/catalog.json "$out/catalog.json"
           mkdir -p "$out/icons"
-          cp catalog/icons/*.svg "$out/icons/"
+          cp catalog/icons/*.svg catalog/icons/*.ico "$out/icons/"
           jq -r '.products[].iconUrl // empty' "$out/catalog.json" | tr -d '\r' | while read -r url; do
             case "$url" in
               https://yuve.dev/installer/icons/*) test -f "$out/icons/${url##*/}" ;;
@@ -265,7 +265,7 @@ jobs:
           jq -n --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
             --arg catalog "$(sha256sum < "$out/catalog.json" | cut -d' ' -f1)" \
             '{name:"Yuve Launcher", version:"1.0.0", commit:$commit, file:"YuveLauncher.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
-          (cd "$out" && for f in YuveLauncher.exe catalog.json manifest.json icons/*.svg; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
+          (cd "$out" && for f in YuveLauncher.exe catalog.json manifest.json icons/*; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "setup_sha256=$setup" >> "$GITHUB_OUTPUT"
           cat "$out/manifest.json"
 
@@ -417,7 +417,7 @@ jobs:
           test "$(sha256sum "$RUNNER_TEMP/live.exe" | cut -d' ' -f1)" = "$EXPECT_SHA"
           curl -fsS --max-time 20 https://yuve.dev/installer/catalog.json | jq -e '.schema == 1' >/dev/null
           curl -fsS --max-time 20 https://yuve.dev/installer/catalog.json | cmp - "$RUNNER_TEMP/release/catalog.json"
-          for icon in "$RUNNER_TEMP"/release/icons/*.svg; do
+          for icon in "$RUNNER_TEMP"/release/icons/*; do
             name=$(basename "$icon")
             curl -fsS --retry 5 --retry-all-errors --max-time 20 -o "$RUNNER_TEMP/$name" "https://yuve.dev/installer/icons/$name"
             cmp "$RUNNER_TEMP/$name" "$icon"
