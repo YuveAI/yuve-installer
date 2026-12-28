@@ -217,6 +217,9 @@ jobs:
             if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" } }
             return $p.ExitCode
           }
+          # Use this commit's embedded catalog, which is not live yet.
+          Remove-Item -LiteralPath (Join-Path $env:YUVE_LAUNCHER_DATA 'catalog.cache.json') -Force -ErrorAction SilentlyContinue
+          $env:YUVE_CATALOG_URL = 'http://127.0.0.1:9/catalog.json'
           $sw = [Diagnostics.Stopwatch]::StartNew()
           $code = Invoke-Setup @('--install', 'yuve-harness', '--dir', $dir, '--silent')
           $sw.Stop()
