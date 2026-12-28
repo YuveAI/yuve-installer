@@ -1,14 +1,18 @@
 {
 	"fixed": {
-		"file_version": "{{.Info.ProductVersion}}"
+		"file_version": "{{.Info.ProductVersion}}",
+		"product_version": "{{.Info.ProductVersion}}"
 	},
 	"info": {
 		"0000": {
+			"CompanyName": "Yuve",
+			"ProductName": "Yuve Launcher",
+			"FileDescription": "Yuve Launcher",
+			"FileVersion": "{{.Info.ProductVersion}}",
 			"ProductVersion": "{{.Info.ProductVersion}}",
-			"CompanyName": "{{.Info.CompanyName}}",
-			"FileDescription": "{{.Info.ProductName}}",
+			"OriginalFilename": "YuveLauncher.exe",
+			"InternalName": "YuveLauncher",
 			"LegalCopyright": "{{.Info.Copyright}}",
-			"ProductName": "{{.Info.ProductName}}",
 			"Comments": "{{.Info.Comments}}"
 		}
 	}
