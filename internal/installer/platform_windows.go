@@ -39,13 +39,13 @@ func runHidden(name string, args ...string) ([]byte, error) {
 	return cmd.CombinedOutput()
 }
 
-func createShortcut(name, exe, dir string) error {
-	lnk := shortcutPath(name)
+func createShortcut(s shortcut) error {
+	lnk := shortcutPath(s.Name)
 	if err := os.MkdirAll(filepath.Dir(lnk), 0o755); err != nil {
 		return err
 	}
-	script := fmt.Sprintf("$s = (New-Object -ComObject WScript.Shell).CreateShortcut(%s); $s.TargetPath = %s; $s.WorkingDirectory = %s; $s.IconLocation = %s; $s.Description = %s; $s.Save()",
-		psQuote(lnk), psQuote(exe), psQuote(dir), psQuote(exe+",0"), psQuote(name))
+	script := fmt.Sprintf("$s = (New-Object -ComObject WScript.Shell).CreateShortcut(%s); $s.TargetPath = %s; $s.Arguments = %s; $s.WorkingDirectory = %s; $s.IconLocation = %s; $s.Description = %s; $s.Save()",
+		psQuote(lnk), psQuote(s.Target), psQuote(s.Args), psQuote(s.Dir), psQuote(s.Icon), psQuote(s.Name))
 	out, err := runHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 	if err != nil {
 		return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))

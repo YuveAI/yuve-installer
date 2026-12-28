@@ -272,17 +272,9 @@ func (m *Manager) installDesktop(ctx context.Context, p catalog.Product, e Emit)
 
 	emit(e, p.ID, StageSettingUp, 92)
 	exe := exePath(dest, p)
-	shortcut := p.Shortcut()
-	if !catalog.SafeShortcutName(shortcut) {
-		return fmt.Errorf("unsafe shortcut name %q", shortcut)
-	}
-	if err := createShortcut(shortcut, exe, dest); err != nil {
-		return fmt.Errorf("could not create the Start Menu shortcut: %w", err)
-	}
-	if old, ok := cfg.Products[p.ID]; ok {
-		if prev := installedShortcut(old, p); !strings.EqualFold(prev, shortcut) {
-			removeShortcut(prev)
-		}
+	shortcut, err := m.installShortcut(ctx, cfg, p, dest, exe)
+	if err != nil {
+		return err
 	}
 	version := dm.VersionFull
 	if version == "" {
@@ -401,9 +393,15 @@ func (m *Manager) uninstall(ctx context.Context, p catalog.Product, e Emit) erro
 	stopProcesses(dir)
 	switch p.Kind {
 	case "desktop":
-		removeShortcut(installedShortcut(cfg.Products[p.ID], p))
+		deleteShortcut(installedShortcut(cfg.Products[p.ID], p))
 	case "harness":
+		if name := installedShortcut(cfg.Products[p.ID], p); name != "" {
+			deleteShortcut(name)
+		}
 		removeFromUserPath(filepath.Join(dir, "bin"))
+	}
+	if p.Kind == "harness" || p.ShortcutIconURL != "" {
+		_ = os.Remove(filepath.Join(dir, shortcutIconFile))
 	}
 	emit(e, p.ID, StageRemoving, 40)
 	if err := removeAllRetry(dir); err != nil {
@@ -421,6 +419,9 @@ func (m *Manager) uninstall(ctx context.Context, p catalog.Product, e Emit) erro
 func installedShortcut(rec config.Installed, p catalog.Product) string {
 	if catalog.SafeShortcutName(rec.Shortcut) {
 		return rec.Shortcut
+	}
+	if p.Kind == "harness" {
+		return "" // earlier Harness installs had no shortcut
 	}
 	// Records written before shortcut names were stored used the product name.
 	if rec.Path != "" && catalog.SafeShortcutName(p.Name) {

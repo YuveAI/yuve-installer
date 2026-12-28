@@ -123,10 +123,26 @@ func TestPublishedCatalogOptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range c.Products {
-		if name, ok := strings.CutPrefix(p.IconURL, "https://yuve.dev/installer/icons/"); ok {
-			if _, err := os.Stat(filepath.Join(dir, "icons", name)); err != nil {
-				t.Errorf("%s: missing icon %s", p.ID, name)
+		for _, u := range []string{p.IconURL, p.ShortcutIconURL} {
+			if name, ok := strings.CutPrefix(u, "https://yuve.dev/installer/icons/"); ok {
+				if _, err := os.Stat(filepath.Join(dir, "icons", name)); err != nil {
+					t.Errorf("%s: missing icon %s", p.ID, name)
+				}
 			}
+		}
+	}
+}
+
+func TestShortcutIconURLAllowlist(t *testing.T) {
+	ok := "https://yuve.dev/installer/icons/yuve-harness.ico"
+	c, err := withProduct(t, map[string]any{"shortcutIconUrl": ok}, nil)
+	if err != nil || c.Products[0].ShortcutIconURL != ok {
+		t.Fatalf("valid shortcut icon dropped: %v", err)
+	}
+	for _, bad := range []string{"http://yuve.dev/a.ico", "https://example.com/a.ico", "file:///c:/a.ico", "javascript:alert(1)", "https://yuve.dev.example.com/a.ico"} {
+		c, err := withProduct(t, map[string]any{"shortcutIconUrl": bad}, nil)
+		if err != nil || c.Products[0].ShortcutIconURL != "" {
+			t.Errorf("shortcut icon %q accepted (%v)", bad, err)
 		}
 	}
 }

@@ -67,10 +67,13 @@ func validateOptions(p *Product) error {
 	if !AllowedURL(p.IconURL) {
 		p.IconURL = ""
 	}
+	if !AllowedURL(p.ShortcutIconURL) {
+		p.ShortcutIconURL = ""
+	}
 	if p.ShortcutName != "" && !SafeShortcutName(p.ShortcutName) {
 		return errors.New("has an unsafe shortcutName")
 	}
-	if p.Kind == "desktop" && !SafeShortcutName(p.Shortcut()) {
+	if !SafeShortcutName(p.Shortcut()) {
 		return errors.New("has a name that cannot be used for a shortcut")
 	}
 	ext := strings.ToLower(path.Ext(p.Executable))

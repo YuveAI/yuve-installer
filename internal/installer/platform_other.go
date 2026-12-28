@@ -12,7 +12,7 @@ import (
 
 func hideWindow(cmd *exec.Cmd) {}
 
-func createShortcut(name, exe, dir string) error { return nil }
+func createShortcut(s shortcut) error { return nil }
 
 func removeShortcut(name string) {}
 

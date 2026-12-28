@@ -59,6 +59,7 @@ export namespace installer {
 	    iconUrl?: string;
 	    launchArgs?: string[];
 	    shortcutName?: string;
+	    shortcutIconUrl?: string;
 	    env?: Record<string, string>;
 	    installed: boolean;
 	    installedVersion: string;
@@ -84,6 +85,7 @@ export namespace installer {
 	        this.iconUrl = source["iconUrl"];
 	        this.launchArgs = source["launchArgs"];
 	        this.shortcutName = source["shortcutName"];
+	        this.shortcutIconUrl = source["shortcutIconUrl"];
 	        this.env = source["env"];
 	        this.installed = source["installed"];
 	        this.installedVersion = source["installedVersion"];

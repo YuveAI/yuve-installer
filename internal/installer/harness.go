@@ -89,8 +89,12 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	if version == "" {
 		version = parseVersion(out)
 	}
+	shortcut, err := m.installShortcut(ctx, cfg, p, dest, exe)
+	if err != nil {
+		return err
+	}
 	_, err = m.Store.Update(func(c *config.Config) error {
-		c.Products[p.ID] = config.Installed{Version: version, Path: dest}
+		c.Products[p.ID] = config.Installed{Version: version, Path: dest, Shortcut: shortcut}
 		return nil
 	})
 	emit(e, p.ID, StageSettingUp, 98)

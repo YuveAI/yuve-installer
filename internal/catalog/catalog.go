@@ -23,19 +23,20 @@ const maxCatalogBytes = 1 << 20
 
 // Product describes one installable Yuve utility.
 type Product struct {
-	ID            string            `json:"id"`
-	Name          string            `json:"name"`
-	Description   string            `json:"description"`
-	Kind          string            `json:"kind"`
-	Manifest      string            `json:"manifest"`
-	Installer     string            `json:"installer,omitempty"`
-	Download      string            `json:"download,omitempty"`
-	InstallSubdir string            `json:"installSubdir"`
-	Executable    string            `json:"executable"`
-	IconURL       string            `json:"iconUrl,omitempty"`
-	LaunchArgs    []string          `json:"launchArgs,omitempty"`
-	ShortcutName  string            `json:"shortcutName,omitempty"`
-	Env           map[string]string `json:"env,omitempty"`
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Description     string            `json:"description"`
+	Kind            string            `json:"kind"`
+	Manifest        string            `json:"manifest"`
+	Installer       string            `json:"installer,omitempty"`
+	Download        string            `json:"download,omitempty"`
+	InstallSubdir   string            `json:"installSubdir"`
+	Executable      string            `json:"executable"`
+	IconURL         string            `json:"iconUrl,omitempty"`
+	LaunchArgs      []string          `json:"launchArgs,omitempty"`
+	ShortcutName    string            `json:"shortcutName,omitempty"`
+	ShortcutIconURL string            `json:"shortcutIconUrl,omitempty"`
+	Env             map[string]string `json:"env,omitempty"`
 }
 
 // Notice is an optional message shown above the product list.

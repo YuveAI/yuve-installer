@@ -7,6 +7,7 @@
       "name": "Yuve Harness",
       "description": "CLI & AI agent runtime",
       "iconUrl": "https://yuve.dev/installer/icons/yuve-harness.svg",
+      "shortcutIconUrl": "https://yuve.dev/installer/icons/yuve-harness.ico",
       "kind": "harness",
       "manifest": "https://yuve.dev/releases/latest/manifest.json",
       "installer": "https://yuve.dev/install.ps1",

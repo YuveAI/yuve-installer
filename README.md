@@ -31,18 +31,19 @@ The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/cat
 - The launcher loads `https://yuve.dev/installer/catalog.json`, keeps the last good copy, and falls back to the catalog embedded at build time.
 - The chosen install folder and installed versions are stored in `%APPDATA%\Yuve\launcher.json`. The default folder is `%LOCALAPPDATA%\Yuve`.
 - Yuve Desktop is downloaded, checked against the SHA-256 in `latest.json`, unpacked and swapped into `<install folder>\desktop` atomically. A Start Menu shortcut is created.
-- Yuve Harness is installed with the official `install.ps1` into `<install folder>\harness` and checked with `yuve --version`.
+- Yuve Harness is installed with the official `install.ps1` into `<install folder>\harness` and checked with `yuve --version`. A Start Menu shortcut opens it in a console.
 - Downloads are verified before anything already installed is replaced, so a failed update leaves the previous version in place.
 
 ## Catalog options
 
-`catalog/catalog.json` accepts these optional fields, and `catalog/icons/*.svg` is published to `https://yuve.dev/installer/icons/`.
+`catalog/catalog.json` accepts these optional fields, and `catalog/icons/*.svg` and `*.ico` are published to `https://yuve.dev/installer/icons/`.
 
 | Field | Scope | Effect |
 | --- | --- | --- |
 | `iconUrl` | product | Card icon from `https://yuve.dev/...`; the built-in icon is used if it cannot load. |
 | `launchArgs` | product | Arguments passed when the utility is opened. |
-| `shortcutName` | product | Start Menu shortcut name for `desktop` products; defaults to `name`. |
+| `shortcutName` | product | Start Menu shortcut name; defaults to `name`. |
+| `shortcutIconUrl` | product | `.ico` from `https://yuve.dev/...` used for the Start Menu shortcut; falls back to the executable's icon. |
 | `env` | product | Extra environment variables set when the utility is opened. |
 | `minLauncherVersion` | catalog | Older launchers show an update banner. |
 | `notice` | catalog | `{"text": "...", "url": "https://yuve.dev/..."}` banner above the cards. |
