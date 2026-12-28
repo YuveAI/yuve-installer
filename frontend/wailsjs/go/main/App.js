@@ -30,6 +30,14 @@ export function OpenAccount() {
   return window['go']['main']['App']['OpenAccount']();
 }
 
+export function OpenLauncherDownload() {
+  return window['go']['main']['App']['OpenLauncherDownload']();
+}
+
+export function OpenNotice() {
+  return window['go']['main']['App']['OpenNotice']();
+}
+
 export function ReopenSignIn() {
   return window['go']['main']['App']['ReopenSignIn']();
 }

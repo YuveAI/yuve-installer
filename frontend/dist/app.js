@@ -46,7 +46,90 @@
       (disabled ? " disabled" : "") + ">" + esc(label) + "</button>";
   }
 
+  var bannersEl = document.getElementById("banners");
+  var failedIcons = {};
+  var dismissedNotice = "";
+
+  function allowedUrl(u) {
+    if (typeof u !== "string" || u.indexOf("https://yuve.dev/") !== 0 || u.length <= 17) return "";
+    if (/[\s"'<>\\`{}|^]/.test(u)) return "";
+    try {
+      var parsed = new URL(u);
+      return parsed.protocol === "https:" && parsed.host === "yuve.dev" && !parsed.username && !parsed.password ? u : "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function fallbackIcon(id) {
+    return Object.prototype.hasOwnProperty.call(ICONS, id) ? ICONS[id] : DEFAULT_ICON;
+  }
+
+  function iconHtml(p) {
+    var url = allowedUrl(p.iconUrl);
+    if (!url || failedIcons[url]) return fallbackIcon(p.id);
+    return '<img src="' + esc(url) + '" alt="" class="card-icon-img" draggable="false" data-icon="' + esc(p.id) + '">';
+  }
+
+  function banner(kind, text, action, label, dismiss) {
+    var el = document.createElement("div");
+    el.className = "banner banner-" + kind;
+    el.setAttribute("role", "status");
+    var msg = document.createElement("span");
+    msg.className = "banner-text";
+    msg.textContent = text;
+    el.appendChild(msg);
+    if (action) {
+      var link = document.createElement("button");
+      link.type = "button";
+      link.className = "banner-link";
+      link.setAttribute("data-banner", action);
+      link.textContent = label;
+      el.appendChild(link);
+    }
+    if (dismiss) {
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "banner-close";
+      close.setAttribute("data-banner", "dismiss");
+      close.setAttribute("aria-label", "Dismiss");
+      close.textContent = "×";
+      el.appendChild(close);
+    }
+    return el;
+  }
+
+  function renderBanners() {
+    var items = [];
+    if (state.launcherUpdate) {
+      items.push(banner("update", "Update available for Yuve Launcher", "download", "Download", false));
+    }
+    var n = state.notice;
+    var text = n && typeof n.text === "string" ? n.text.trim() : "";
+    if (text && text !== dismissedNotice) {
+      items.push(banner("notice", text, allowedUrl(n.url) ? "notice" : "", "Learn more", true));
+    }
+    bannersEl.replaceChildren.apply(bannersEl, items);
+    bannersEl.hidden = items.length === 0;
+  }
+
+  bannersEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-banner]");
+    if (!btn) return;
+    var action = btn.getAttribute("data-banner");
+    var b = backend();
+    if (action === "dismiss") {
+      dismissedNotice = String(state.notice.text).trim();
+      renderBanners();
+    } else if (b && action === "download") {
+      b.OpenLauncherDownload();
+    } else if (b && action === "notice") {
+      b.OpenNotice();
+    }
+  });
+
   function render() {
+    renderBanners();
     folderEl.textContent = state.installDir || "";
     folderEl.title = state.installDir || "";
     var html = "";
@@ -85,13 +168,19 @@
       }
 
       html += '<section class="card" data-id="' + esc(p.id) + '">' +
-        '<div class="card-icon">' + (ICONS[p.id] || DEFAULT_ICON) + "</div>" +
+        '<div class="card-icon">' + iconHtml(p) + "</div>" +
         '<div class="card-body"><div class="card-title"><span class="card-name">' + esc(p.name) + "</span>" + badges + "</div>" +
         '<div class="card-desc">' + esc(p.description) + "</div>" +
         status + "</div>" +
         '<div class="actions">' + actions + "</div></section>";
     });
     productsEl.innerHTML = html;
+    productsEl.querySelectorAll("img.card-icon-img").forEach(function (img) {
+      img.onerror = function () {
+        failedIcons[img.getAttribute("src")] = true;
+        if (img.parentNode) img.parentNode.innerHTML = fallbackIcon(img.getAttribute("data-icon"));
+      };
+    });
   }
 
   function refresh() {

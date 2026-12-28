@@ -17,6 +17,10 @@ export function Launch(arg1:string):Promise<void>;
 
 export function OpenAccount():Promise<void>;
 
+export function OpenLauncherDownload():Promise<void>;
+
+export function OpenNotice():Promise<void>;
+
 export function ReopenSignIn():Promise<void>;
 
 export function SignOut():Promise<auth.State>;

@@ -11,9 +11,10 @@ import (
 
 // Installed records one product installed by the launcher.
 type Installed struct {
-	Version string `json:"version"`
-	Path    string `json:"path"`
-	SHA256  string `json:"sha256,omitempty"`
+	Version  string `json:"version"`
+	Path     string `json:"path"`
+	SHA256   string `json:"sha256,omitempty"`
+	Shortcut string `json:"shortcut,omitempty"`
 }
 
 // Config is the persisted launcher state.

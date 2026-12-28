@@ -32,9 +32,25 @@ type App struct {
 
 // State is the full UI state.
 type State struct {
-	InstallDir string                   `json:"installDir"`
-	Source     string                   `json:"source"`
-	Products   []installer.ProductState `json:"products"`
+	InstallDir     string                   `json:"installDir"`
+	Source         string                   `json:"source"`
+	Products       []installer.ProductState `json:"products"`
+	LauncherUpdate bool                     `json:"launcherUpdate,omitempty"`
+	Notice         *catalog.Notice          `json:"notice,omitempty"`
+}
+
+// launcherDownload is where the update banner sends the user.
+const launcherDownload = "https://yuve.dev/installer/YuveLauncher.exe"
+
+// OpenLauncherDownload opens the download of the latest launcher.
+func (a *App) OpenLauncherDownload() { a.openBrowser(launcherDownload) }
+
+// OpenNotice opens the link of the current catalog notice.
+func (a *App) OpenNotice() {
+	c, _, err := a.catalog(context.Background(), false)
+	if err == nil && c.Notice != nil && catalog.AllowedURL(c.Notice.URL) {
+		a.openBrowser(c.Notice.URL)
+	}
 }
 
 func newApp() (*App, error) {
@@ -119,7 +135,8 @@ func (a *App) GetState() (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &State{InstallDir: cfg.InstallDir, Source: src, Products: products}, nil
+	return &State{InstallDir: cfg.InstallDir, Source: src, Products: products,
+		LauncherUpdate: c.NeedsNewerLauncher(launcherVersion), Notice: c.Notice}, nil
 }
 
 func (a *App) emit(p installer.Progress) {

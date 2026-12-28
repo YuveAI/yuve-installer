@@ -25,6 +25,25 @@ export namespace auth {
 
 }
 
+export namespace catalog {
+	
+	export class Notice {
+	    text: string;
+	    url?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new Notice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.text = source["text"];
+	        this.url = source["url"];
+	    }
+	}
+
+}
+
 export namespace installer {
 	
 	export class ProductState {
@@ -37,6 +56,10 @@ export namespace installer {
 	    download?: string;
 	    installSubdir: string;
 	    executable: string;
+	    iconUrl?: string;
+	    launchArgs?: string[];
+	    shortcutName?: string;
+	    env?: Record<string, string>;
 	    installed: boolean;
 	    installedVersion: string;
 	    latestVersion: string;
@@ -58,6 +81,10 @@ export namespace installer {
 	        this.download = source["download"];
 	        this.installSubdir = source["installSubdir"];
 	        this.executable = source["executable"];
+	        this.iconUrl = source["iconUrl"];
+	        this.launchArgs = source["launchArgs"];
+	        this.shortcutName = source["shortcutName"];
+	        this.env = source["env"];
 	        this.installed = source["installed"];
 	        this.installedVersion = source["installedVersion"];
 	        this.latestVersion = source["latestVersion"];
@@ -74,6 +101,8 @@ export namespace main {
 	    installDir: string;
 	    source: string;
 	    products: installer.ProductState[];
+	    launcherUpdate?: boolean;
+	    notice?: catalog.Notice;
 	
 	    static createFrom(source: any = {}) {
 	        return new State(source);
@@ -84,6 +113,8 @@ export namespace main {
 	        this.installDir = source["installDir"];
 	        this.source = source["source"];
 	        this.products = this.convertValues(source["products"], installer.ProductState);
+	        this.launcherUpdate = source["launcherUpdate"];
+	        this.notice = this.convertValues(source["notice"], catalog.Notice);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {

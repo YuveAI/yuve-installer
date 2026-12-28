@@ -23,21 +23,33 @@ const maxCatalogBytes = 1 << 20
 
 // Product describes one installable Yuve utility.
 type Product struct {
-	ID            string `json:"id"`
-	Name          string `json:"name"`
-	Description   string `json:"description"`
-	Kind          string `json:"kind"`
-	Manifest      string `json:"manifest"`
-	Installer     string `json:"installer,omitempty"`
-	Download      string `json:"download,omitempty"`
-	InstallSubdir string `json:"installSubdir"`
-	Executable    string `json:"executable"`
+	ID            string            `json:"id"`
+	Name          string            `json:"name"`
+	Description   string            `json:"description"`
+	Kind          string            `json:"kind"`
+	Manifest      string            `json:"manifest"`
+	Installer     string            `json:"installer,omitempty"`
+	Download      string            `json:"download,omitempty"`
+	InstallSubdir string            `json:"installSubdir"`
+	Executable    string            `json:"executable"`
+	IconURL       string            `json:"iconUrl,omitempty"`
+	LaunchArgs    []string          `json:"launchArgs,omitempty"`
+	ShortcutName  string            `json:"shortcutName,omitempty"`
+	Env           map[string]string `json:"env,omitempty"`
+}
+
+// Notice is an optional message shown above the product list.
+type Notice struct {
+	Text string `json:"text"`
+	URL  string `json:"url,omitempty"`
 }
 
 // Catalog is the published list of products.
 type Catalog struct {
-	Schema   int       `json:"schema"`
-	Products []Product `json:"products"`
+	Schema             int       `json:"schema"`
+	MinLauncherVersion string    `json:"minLauncherVersion,omitempty"`
+	Notice             *Notice   `json:"notice,omitempty"`
+	Products           []Product `json:"products"`
 }
 
 var idPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
@@ -87,6 +99,23 @@ func Parse(data []byte) (*Catalog, error) {
 		}
 		if !safeRelative(p.Executable) {
 			return nil, fmt.Errorf("product %q has an unsafe executable path", p.ID)
+		}
+		if err := validateOptions(&c.Products[i]); err != nil {
+			return nil, fmt.Errorf("product %q %w", p.ID, err)
+		}
+	}
+	if c.MinLauncherVersion != "" {
+		if _, ok := parseVersion(c.MinLauncherVersion); !ok {
+			return nil, fmt.Errorf("invalid minLauncherVersion %q", c.MinLauncherVersion)
+		}
+	}
+	if n := c.Notice; n != nil {
+		n.Text = strings.TrimSpace(n.Text)
+		if !AllowedURL(n.URL) {
+			n.URL = ""
+		}
+		if n.Text == "" {
+			c.Notice = nil
 		}
 	}
 	return &c, nil

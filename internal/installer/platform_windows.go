@@ -63,13 +63,11 @@ func removeShortcut(name string) {
 func launch(p catalog.Product, dir, exe string) error {
 	if p.Kind == "harness" {
 		// Open a new console window with the Yuve command available.
-		cmd := exec.Command("cmd.exe", "/c", "start", "Yuve Harness", "/D", dir, "cmd.exe", "/k", exe)
+		cmd := consoleCommand(p, dir, exe)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
 		return cmd.Start()
 	}
-	cmd := exec.Command(exe)
-	cmd.Dir = dir
-	return cmd.Start()
+	return desktopCommand(p, dir, exe).Start()
 }
 
 func runVersion(ctx context.Context, exe string) (string, error) {
