@@ -46,6 +46,7 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
 	cmd.Env = harnessEnv(dest)
+	cmd.Env = windowsPowerShellModules(cmd.Env)
 	hideWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

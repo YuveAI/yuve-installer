@@ -22,14 +22,14 @@ func main() {
 		os.Exit(1)
 	}
 	err = wails.Run(&options.App{
-		Title:         "Yuve",
-		Width:         620,
-		Height:        440,
-		DisableResize: true,
+		Title:            "Yuve",
+		Width:            620,
+		Height:           440,
+		DisableResize:    true,
 		BackgroundColour: &options.RGBA{R: 0x11, G: 0x16, B: 0x17, A: 255},
-		AssetServer:   &assetserver.Options{Assets: assets},
-		OnStartup:     app.startup,
-		Bind:          []interface{}{app},
+		AssetServer:      &assetserver.Options{Assets: assets},
+		OnStartup:        app.startup,
+		Bind:             []interface{}{app},
 		Windows: &windows.Options{
 			Theme: windows.Dark,
 		},

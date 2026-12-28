@@ -114,3 +114,22 @@ func removeFromUserPath(bin string) {
 		_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0)
 	}
 }
+
+// windowsPowerShellModules points PSModulePath at the Windows PowerShell 5.1 modules.
+// When the launcher is started from PowerShell 7, the inherited PSModulePath hides
+// Windows PowerShell modules such as Get-FileHash, which install.ps1 needs.
+func windowsPowerShellModules(env []string) []string {
+	systemRoot := os.Getenv("SystemRoot")
+	if systemRoot == "" {
+		systemRoot = "C:" + string(rune(92)) + "Windows"
+	}
+	modules := filepath.Join(systemRoot, "System32", "WindowsPowerShell", "v1.0", "Modules")
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if strings.EqualFold(strings.SplitN(kv, "=", 2)[0], "PSModulePath") {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "PSModulePath="+modules)
+}

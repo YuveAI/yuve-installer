@@ -248,23 +248,13 @@ jobs:
       - name: Render the launcher UI at 620x440 @2x
         run: |
           set -euo pipefail
-          python3 -m pip install --quiet playwright==1.49.*
-          python3 -m playwright install --with-deps chromium >/dev/null
           mkdir -p shots
-          python3 - <<'PY'
-          from playwright.sync_api import sync_playwright
-          import pathlib
-          src = pathlib.Path("frontend/dist/index.html").resolve().as_uri()
-          with sync_playwright() as p:
-              b = p.chromium.launch()
-              pg = b.new_page(viewport={"width": 620, "height": 440}, device_scale_factor=2)
-              pg.goto(src)
-              pg.evaluate("document.fonts.ready")
-              pg.wait_for_timeout(400)
-              pg.screenshot(path="shots/launcher-ui.png")
-              b.close()
-          PY
-          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);print(struct.unpack('>II', d[16:24]))"
+          browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
+          "$browser" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
+            --force-device-scale-factor=2 --window-size=620,440 --virtual-time-budget=3000 \
+            --screenshot="$PWD/shots/launcher-ui.png" "file://$PWD/frontend/dist/index.html"
+          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);w,h=struct.unpack('>II', d[16:24]);print(w,h);assert (w,h)==(1240,880)"
+
       - uses: actions/upload-artifact@v4
         with:
           name: launcher-ui

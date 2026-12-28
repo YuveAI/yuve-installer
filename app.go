@@ -30,9 +30,9 @@ type App struct {
 
 // State is the full UI state.
 type State struct {
-	InstallDir string                     `json:"installDir"`
-	Source     string                     `json:"source"`
-	Products   []installer.ProductState   `json:"products"`
+	InstallDir string                   `json:"installDir"`
+	Source     string                   `json:"source"`
+	Products   []installer.ProductState `json:"products"`
 }
 
 func newApp() (*App, error) {

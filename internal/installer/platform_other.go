@@ -28,3 +28,5 @@ func runVersion(ctx context.Context, exe string) (string, error) {
 func stopProcesses(dir string) {}
 
 func removeFromUserPath(bin string) {}
+
+func windowsPowerShellModules(env []string) []string { return env }
