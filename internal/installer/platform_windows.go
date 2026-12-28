@@ -61,7 +61,7 @@ func removeShortcut(name string) {
 }
 
 func launch(p catalog.Product, dir, exe string) error {
-	if p.Kind == "harness" {
+	if opensInConsole(p) {
 		// Open a new console window with the Yuve command available.
 		cmd := consoleCommand(p, dir, exe)
 		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
@@ -130,4 +130,50 @@ func windowsPowerShellModules(env []string) []string {
 		out = append(out, kv)
 	}
 	return append(out, "PSModulePath="+modules)
+}
+
+// replaceInUserPath points an existing user PATH entry at the moved folder.
+func replaceInUserPath(old, new string) {
+	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return
+	}
+	defer key.Close()
+	cur, _, err := key.GetStringValue("Path")
+	if err != nil {
+		return
+	}
+	want := strings.TrimRight(old, "\\")
+	fresh := strings.TrimRight(new, "\\")
+	parts := strings.Split(cur, ";")
+	hasNew := false
+	for _, part := range parts {
+		if strings.EqualFold(strings.TrimRight(strings.TrimSpace(part), "\\"), fresh) {
+			hasNew = true
+		}
+	}
+	changed := false
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if strings.EqualFold(strings.TrimRight(strings.TrimSpace(part), "\\"), want) {
+			changed = true
+			if hasNew {
+				continue
+			}
+			out = append(out, new)
+			hasNew = true
+			continue
+		}
+		out = append(out, part)
+	}
+	if changed {
+		_ = key.SetStringValue("Path", strings.Join(out, ";"))
+		_, _, _ = windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0)
+	}
+}
+
+func launchConsole(p catalog.Product, dir, exe string) error {
+	cmd := consoleCommand(p, dir, exe)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: createNoWindow}
+	return cmd.Start()
 }

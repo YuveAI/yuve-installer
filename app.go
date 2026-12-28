@@ -86,6 +86,7 @@ func newApp() (*App, error) {
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
 	go a.account.VerifySessionIfStale()
+	go a.manager.EnsureLauncherShortcut()
 }
 
 func (a *App) catalog(ctx context.Context, refresh bool) (*catalog.Catalog, string, error) {
@@ -191,14 +192,35 @@ func (a *App) Launch(id string) error {
 	return a.manager.Launch(p)
 }
 
-// ChooseInstallDir opens the native folder picker and stores the chosen folder.
-func (a *App) ChooseInstallDir() (string, error) {
+// FolderChoice is the result of picking a new install folder.
+type FolderChoice struct {
+	InstallDir   string `json:"installDir"`
+	Target       string `json:"target"`
+	NeedsConfirm bool   `json:"needsConfirm"`
+	Installed    int    `json:"installed"`
+}
+
+// LaunchConsole opens the product's command-line interface in a console window.
+func (a *App) LaunchConsole(id string) error {
 	if err := a.requireAccount(); err != nil {
-		return "", err
+		return err
+	}
+	p, err := a.product(id)
+	if err != nil {
+		return err
+	}
+	return a.manager.LaunchConsole(p)
+}
+
+// ChooseInstallDir opens the native folder picker. When nothing is installed the
+// folder is changed immediately; otherwise the choice is returned for confirmation.
+func (a *App) ChooseInstallDir() (*FolderChoice, error) {
+	if err := a.requireAccount(); err != nil {
+		return nil, err
 	}
 	cfg, err := a.store.Load()
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	def := cfg.InstallDir
 	if _, err := os.Stat(def); err != nil {
@@ -209,10 +231,40 @@ func (a *App) ChooseInstallDir() (string, error) {
 		DefaultDirectory: def,
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if chosen == "" {
-		return cfg.InstallDir, nil
+		return &FolderChoice{InstallDir: cfg.InstallDir}, nil
 	}
-	return a.manager.SetInstallDir(chosen)
+	c, _, err := a.catalog(context.Background(), false)
+	if err != nil {
+		return nil, err
+	}
+	plan, err := a.manager.PlanInstallDir(chosen, c.Products)
+	if err != nil {
+		return nil, err
+	}
+	if !plan.Changed {
+		return &FolderChoice{InstallDir: plan.Current}, nil
+	}
+	if plan.Installed > 0 {
+		return &FolderChoice{InstallDir: plan.Current, Target: plan.Target, NeedsConfirm: true, Installed: plan.Installed}, nil
+	}
+	dir, err := a.manager.ChangeInstallDir(context.Background(), plan.Target, c.Products, false)
+	if err != nil {
+		return nil, err
+	}
+	return &FolderChoice{InstallDir: dir}, nil
+}
+
+// MoveInstallDir moves the installed utilities into target and stores it as the install folder.
+func (a *App) MoveInstallDir(target string) (string, error) {
+	if err := a.requireAccount(); err != nil {
+		return "", err
+	}
+	c, _, err := a.catalog(context.Background(), false)
+	if err != nil {
+		return "", err
+	}
+	return a.manager.ChangeInstallDir(context.Background(), target, c.Products, true)
 }

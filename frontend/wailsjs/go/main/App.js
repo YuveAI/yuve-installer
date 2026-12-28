@@ -26,6 +26,14 @@ export function Launch(arg1) {
   return window['go']['main']['App']['Launch'](arg1);
 }
 
+export function LaunchConsole(arg1) {
+  return window['go']['main']['App']['LaunchConsole'](arg1);
+}
+
+export function MoveInstallDir(arg1) {
+  return window['go']['main']['App']['MoveInstallDir'](arg1);
+}
+
 export function OpenAccount() {
   return window['go']['main']['App']['OpenAccount']();
 }

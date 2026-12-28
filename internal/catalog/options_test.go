@@ -2,6 +2,7 @@ package catalog
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -143,6 +144,19 @@ func TestShortcutIconURLAllowlist(t *testing.T) {
 		c, err := withProduct(t, map[string]any{"shortcutIconUrl": bad}, nil)
 		if err != nil || c.Products[0].ShortcutIconURL != "" {
 			t.Errorf("shortcut icon %q accepted (%v)", bad, err)
+		}
+	}
+}
+
+func TestConsoleExecutableValidation(t *testing.T) {
+	base := `{"schema":1,"products":[{"id":"yuve-harness","name":"Yuve Harness","kind":"harness","installer":"https://yuve.dev/install.ps1","installSubdir":"harness","executable":"bin/Yuve Harness.exe","consoleExecutable":%q}]}`
+	c, err := Parse([]byte(fmt.Sprintf(base, "bin/yuve.cmd")))
+	if err != nil || c.Products[0].ConsoleExecutable != "bin/yuve.cmd" {
+		t.Fatalf("valid consoleExecutable rejected: %v", err)
+	}
+	for _, bad := range []string{"../yuve.cmd", "C:/yuve.cmd", "/bin/yuve.cmd", "bin/../../x.cmd"} {
+		if _, err := Parse([]byte(fmt.Sprintf(base, bad))); err == nil {
+			t.Errorf("unsafe consoleExecutable %q accepted", bad)
 		}
 	}
 }

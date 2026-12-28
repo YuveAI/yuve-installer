@@ -30,3 +30,9 @@ func stopProcesses(dir string) {}
 func removeFromUserPath(bin string) {}
 
 func windowsPowerShellModules(env []string) []string { return env }
+
+func replaceInUserPath(old, new string) {}
+
+func launchConsole(p catalog.Product, dir, exe string) error {
+	return errors.New("launching products is only supported on Windows")
+}

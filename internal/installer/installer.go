@@ -45,8 +45,11 @@ type Manager struct {
 	Store  *config.Store
 	Client *http.Client
 
-	mu   sync.Mutex
-	busy map[string]bool
+	mu     sync.Mutex
+	busy   map[string]bool
+	moving bool
+
+	launcherMu sync.Mutex
 }
 
 // New creates a manager.
@@ -64,6 +67,7 @@ type ProductState struct {
 	Installed        bool   `json:"installed"`
 	InstalledVersion string `json:"installedVersion"`
 	LatestVersion    string `json:"latestVersion"`
+	HasConsole       bool   `json:"hasConsole"`
 	UpdateAvailable  bool   `json:"updateAvailable"`
 	Path             string `json:"path"`
 }
@@ -71,6 +75,9 @@ type ProductState struct {
 func (m *Manager) lock(id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.moving {
+		return errors.New("wait until the install folder has been moved")
+	}
 	if m.busy[id] {
 		return errors.New("another operation is already running for this product")
 	}
@@ -101,6 +108,7 @@ func (m *Manager) States(ctx context.Context, cat *catalog.Catalog) ([]ProductSt
 	out := make([]ProductState, 0, len(cat.Products))
 	for _, p := range cat.Products {
 		st := ProductState{Product: p}
+		st.HasConsole = p.ConsoleExecutable != ""
 		dir := productDir(cfg, p)
 		rec, tracked := cfg.Products[p.ID]
 		if tracked && exists(exePath(dir, p)) {
@@ -357,6 +365,23 @@ func (m *Manager) download(ctx context.Context, url, dest string, size int64, pr
 		}
 	}
 	return f.Close()
+}
+
+// LaunchConsole opens the product's command-line entry point in a console window.
+func (m *Manager) LaunchConsole(p catalog.Product) error {
+	if p.ConsoleExecutable == "" {
+		return fmt.Errorf("%s has no console", p.Name)
+	}
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	dir := productDir(cfg, p)
+	exe := filepath.Join(dir, filepath.FromSlash(p.ConsoleExecutable))
+	if _, ok := cfg.Products[p.ID]; !ok || !exists(exe) {
+		return fmt.Errorf("the console of %s is not installed", p.Name)
+	}
+	return launchConsole(p, dir, exe)
 }
 
 // Launch starts an installed product.

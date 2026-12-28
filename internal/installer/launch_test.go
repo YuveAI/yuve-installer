@@ -56,3 +56,26 @@ func TestInstalledShortcut(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestOpensInConsole(t *testing.T) {
+	cases := []struct {
+		kind, exe string
+		want      bool
+	}{
+		{"harness", "bin/yuve.cmd", true},
+		{"harness", "bin/Yuve Harness.exe", false},
+		{"harness", "YuveHarness.EXE", false},
+		{"desktop", "Yuve.exe", false},
+	}
+	for _, c := range cases {
+		if got := opensInConsole(catalog.Product{Kind: c.kind, Executable: c.exe}); got != c.want {
+			t.Errorf("%s %s: %v", c.kind, c.exe, got)
+		}
+	}
+	dir := `C:\Yuve\harness`
+	gui := catalog.Product{ID: "yuve-harness", Name: "Yuve Harness", Kind: "harness", Executable: "bin/Yuve Harness.exe"}
+	s := shortcutFor(gui, dir, dir+`\bin\Yuve Harness.exe`, dir+`\bin\Yuve Harness.exe,0`)
+	if s.Target != dir+`\bin\Yuve Harness.exe` || s.Args != "" {
+		t.Fatalf("GUI harness shortcut %+v", s)
+	}
+}

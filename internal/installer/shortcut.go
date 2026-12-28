@@ -101,7 +101,7 @@ func (m *Manager) shortcutIcon(ctx context.Context, p catalog.Product, dir, exe 
 
 func shortcutFor(p catalog.Product, dir, exe, icon string) shortcut {
 	s := shortcut{Name: p.Shortcut(), Target: exe, Dir: dir, Icon: icon}
-	if p.Kind == "harness" {
+	if opensInConsole(p) {
 		// Keep the console open after the command finishes, as Open does.
 		s.Target = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 		s.Args = strings.Join(append([]string{"/k", `""` + exe + `"`}, p.LaunchArgs...), " ") + `"`

@@ -420,3 +420,29 @@ button { font: inherit; color: inherit; }
   .device-code { padding: 5px 18px; font-size: 22px; line-height: 24px; }
   .modal-wait { margin-top: 8px; }
 }
+
+/* Confirmation shown before moving installed utilities to a new install folder.
+   Like the sign-in modal, it only fades in and out, so nothing shifts. */
+.gate.confirm { z-index: 25; transition: visibility 0s linear 240ms; }
+.gate.confirm.open { visibility: visible; pointer-events: auto; transition: none; }
+.gate.confirm.open .gate-scrim, .gate.confirm.open .modal { opacity: 1; transition: opacity 240ms cubic-bezier(0.16, 1, 0.3, 1); }
+.move-modal { width: min(420px, calc(100vw - 48px)); text-align: left; }
+.move-title { margin: 0 0 10px; font-size: 18px; font-weight: 600; color: var(--text); text-align: center; }
+.move-text { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; text-align: center; }
+.move-path {
+  margin-top: 14px;
+  padding: 9px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #111617;
+  color: var(--text);
+  font-size: 12.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+.move-status[hidden], .move-error[hidden] { display: none; }
+.move-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+.move-error { margin: 14px 0 0; color: var(--danger, #e58a96); font-size: 13px; line-height: 1.45; text-align: center; }
+.move-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.move-actions .btn { height: 38px; min-width: 104px; border-radius: 10px; }

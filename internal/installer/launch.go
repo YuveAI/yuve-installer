@@ -3,6 +3,7 @@ package installer
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -57,4 +58,13 @@ func consoleCommand(p catalog.Product, dir, exe string) *exec.Cmd {
 	}
 	args := append([]string{"/c", "start", title, "/D", dir, "cmd.exe", "/k", exe}, p.LaunchArgs...)
 	return withEnv(exec.Command("cmd.exe", args...), p)
+}
+
+// opensInConsole reports whether the product's main executable is a console script.
+func opensInConsole(p catalog.Product) bool {
+	ext := strings.ToLower(filepath.Ext(p.Executable))
+	if ext == ".exe" {
+		return false
+	}
+	return p.Kind == "harness" || ext == ".cmd" || ext == ".bat"
 }

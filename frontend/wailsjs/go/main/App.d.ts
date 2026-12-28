@@ -5,7 +5,7 @@ import {main} from '../models';
 
 export function CancelDeviceAuth():Promise<auth.State>;
 
-export function ChooseInstallDir():Promise<string>;
+export function ChooseInstallDir():Promise<main.FolderChoice>;
 
 export function GetAuth():Promise<auth.State>;
 
@@ -14,6 +14,10 @@ export function GetState():Promise<main.State>;
 export function Install(arg1:string):Promise<void>;
 
 export function Launch(arg1:string):Promise<void>;
+
+export function LaunchConsole(arg1:string):Promise<void>;
+
+export function MoveInstallDir(arg1:string):Promise<string>;
 
 export function OpenAccount():Promise<void>;
 

@@ -164,6 +164,7 @@
       } else {
         actions = button("btn-quiet", "Uninstall", "uninstall", p.id, false);
         if (p.updateAvailable) actions += button("btn-primary", "Update", "update", p.id, false);
+        if (p.hasConsole || p.consoleExecutable) actions += button("btn-quiet", "Console", "console", p.id, false);
         actions += button("btn-primary", "Open", "launch", p.id, false);
       }
 
@@ -212,9 +213,9 @@
     if (!btn || btn.disabled) return;
     var id = btn.getAttribute("data-id");
     var action = btn.getAttribute("data-action");
-    if (action === "launch") {
+    if (action === "launch" || action === "console") {
       var b = backend();
-      if (b) b.Launch(id).catch(function (err) { toast(String(err)); });
+      if (b) (action === "console" ? b.LaunchConsole(id) : b.Launch(id)).catch(function (err) { toast(String(err)); });
       return;
     }
     if (action === "install" || action === "update" || action === "uninstall") {
@@ -223,15 +224,112 @@
     }
   });
 
-  changeBtn.addEventListener("click", function () {
+  var moveEl = document.getElementById("move-confirm");
+  var movePathEl = document.getElementById("move-path");
+  var moveStatusEl = document.getElementById("move-status");
+  var moveErrorEl = document.getElementById("move-error");
+  var moveCancelBtn = document.getElementById("move-cancel");
+  var moveApplyBtn = document.getElementById("move-apply");
+  var moveTarget = "";
+  var moving = false;
+  var moveReturnFocus = null;
+
+  function anyOpRunning() {
+    return Object.keys(ops).some(function (id) { return ops[id] && !ops[id].error; });
+  }
+
+  function openMoveConfirm(target) {
+    moveTarget = target;
+    movePathEl.textContent = target;
+    movePathEl.title = target;
+    moveErrorEl.hidden = true;
+    moveErrorEl.textContent = "";
+    moveStatusEl.hidden = true;
+    moveApplyBtn.disabled = false;
+    moveCancelBtn.disabled = false;
+    moveApplyBtn.textContent = "Move files";
+    moveReturnFocus = document.activeElement;
+    appEl.inert = true;
+    moveEl.inert = false;
+    moveEl.setAttribute("aria-hidden", "false");
+    moveEl.classList.add("open");
+    moveApplyBtn.focus({ preventScroll: true });
+  }
+
+  function closeMoveConfirm() {
+    if (moving) return;
+    moveEl.classList.remove("open");
+    moveEl.inert = true;
+    moveEl.setAttribute("aria-hidden", "true");
+    appEl.inert = auth.status !== "signed_in";
+    moveTarget = "";
+    if (moveReturnFocus && moveReturnFocus.focus) moveReturnFocus.focus({ preventScroll: true });
+  }
+
+  function setMoving(on) {
+    moving = on;
+    moveApplyBtn.disabled = on;
+    moveCancelBtn.disabled = on;
+    changeBtn.disabled = on;
+    if (on) {
+      moveErrorEl.hidden = true;
+      moveStatusEl.innerHTML = '<span class="spinner"></span>Moving files…';
+      moveStatusEl.hidden = false;
+    } else {
+      moveStatusEl.hidden = true;
+    }
+  }
+
+  function errorText(err) {
+    var s = String(err && err.message ? err.message : err);
+    return s.replace(/^Error:\s*/, "");
+  }
+
+  moveCancelBtn.addEventListener("click", closeMoveConfirm);
+  moveEl.querySelector(".gate-scrim").addEventListener("click", closeMoveConfirm);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && moveEl.classList.contains("open")) closeMoveConfirm();
+  });
+  moveApplyBtn.addEventListener("click", function () {
     var b = backend();
-    if (!b) return;
-    changeBtn.disabled = true;
-    b.ChooseInstallDir().then(function (dir) {
+    if (!b || !moveTarget || moving) return;
+    if (anyOpRunning()) {
+      moveErrorEl.textContent = "Wait for the current operation to finish before moving the install folder.";
+      moveErrorEl.hidden = false;
+      return;
+    }
+    var target = moveTarget;
+    setMoving(true);
+    b.MoveInstallDir(target).then(function (dir) {
       if (dir) state.installDir = dir;
+      setMoving(false);
+      closeMoveConfirm();
       return refresh();
     }).catch(function (err) {
-      toast(String(err));
+      setMoving(false);
+      moveErrorEl.textContent = errorText(err);
+      moveErrorEl.hidden = false;
+      return refresh();
+    });
+  });
+
+  changeBtn.addEventListener("click", function () {
+    var b = backend();
+    if (!b || moving) return;
+    if (anyOpRunning()) {
+      toast("Wait for the current operation to finish before changing the install folder.");
+      return;
+    }
+    changeBtn.disabled = true;
+    b.ChooseInstallDir().then(function (choice) {
+      if (choice && choice.needsConfirm && choice.target) {
+        openMoveConfirm(choice.target);
+        return;
+      }
+      if (choice && choice.installDir) state.installDir = choice.installDir;
+      return refresh();
+    }).catch(function (err) {
+      toast(errorText(err));
     }).then(function () {
       changeBtn.disabled = false;
     });

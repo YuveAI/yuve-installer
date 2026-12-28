@@ -73,7 +73,13 @@ func runCLI(args []string) (code int, handled bool) {
 			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}
-		if _, err := app.manager.SetInstallDir(abs); err != nil {
+		c, _, err := app.catalog(ctx, false)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
+			return 1, true
+		}
+		// A command-line folder change also moves installed utilities.
+		if _, err := app.manager.ChangeInstallDir(ctx, abs, c.Products, true); err != nil {
 			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}

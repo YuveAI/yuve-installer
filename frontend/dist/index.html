@@ -63,6 +63,20 @@
       </div>
     </section>
   </div>
+  <div class="gate confirm" id="move-confirm" aria-hidden="true" inert>
+    <div class="gate-scrim"></div>
+    <section class="modal move-modal" role="dialog" aria-modal="true" aria-labelledby="move-title" aria-describedby="move-text">
+      <h2 class="move-title" id="move-title">Move installed files?</h2>
+      <p class="move-text" id="move-text">All installed Yuve utilities and their files will be moved to the selected folder.</p>
+      <div class="move-path" id="move-path" title=""></div>
+      <p class="move-status" id="move-status" role="status" hidden></p>
+      <p class="move-error" id="move-error" role="alert" hidden></p>
+      <div class="move-actions">
+        <button type="button" class="btn btn-login" id="move-cancel">Cancel</button>
+        <button type="button" class="btn btn-signup" id="move-apply">Move files</button>
+      </div>
+    </section>
+  </div>
   <div class="toast" id="toast" hidden></div>
   <script src="app.js"></script>
 </body>

@@ -60,10 +60,12 @@ export namespace installer {
 	    launchArgs?: string[];
 	    shortcutName?: string;
 	    shortcutIconUrl?: string;
+	    consoleExecutable?: string;
 	    env?: Record<string, string>;
 	    installed: boolean;
 	    installedVersion: string;
 	    latestVersion: string;
+	    hasConsole: boolean;
 	    updateAvailable: boolean;
 	    path: string;
 	
@@ -86,10 +88,12 @@ export namespace installer {
 	        this.launchArgs = source["launchArgs"];
 	        this.shortcutName = source["shortcutName"];
 	        this.shortcutIconUrl = source["shortcutIconUrl"];
+	        this.consoleExecutable = source["consoleExecutable"];
 	        this.env = source["env"];
 	        this.installed = source["installed"];
 	        this.installedVersion = source["installedVersion"];
 	        this.latestVersion = source["latestVersion"];
+	        this.hasConsole = source["hasConsole"];
 	        this.updateAvailable = source["updateAvailable"];
 	        this.path = source["path"];
 	    }
@@ -99,6 +103,24 @@ export namespace installer {
 
 export namespace main {
 	
+	export class FolderChoice {
+	    installDir: string;
+	    target: string;
+	    needsConfirm: boolean;
+	    installed: number;
+	
+	    static createFrom(source: any = {}) {
+	        return new FolderChoice(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.installDir = source["installDir"];
+	        this.target = source["target"];
+	        this.needsConfirm = source["needsConfirm"];
+	        this.installed = source["installed"];
+	    }
+	}
 	export class State {
 	    installDir: string;
 	    source: string;
