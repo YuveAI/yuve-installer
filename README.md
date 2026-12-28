@@ -51,3 +51,5 @@ wails build -platform windows/amd64 -trimpath
 ```
 
 The UI lives in `frontend/dist` (plain HTML, CSS and JavaScript). Pushes to `main` run `.github/workflows/release-edge.yml`, which builds and tests `Yuve-Setup.exe` on `windows-latest` and publishes `Yuve-Setup.exe`, `catalog.json`, `manifest.json` and `SHA256SUMS` to `https://yuve.dev/installer/`.
+
+Release checksums are listed in [`SHA256SUMS`](https://yuve.dev/installer/SHA256SUMS).
