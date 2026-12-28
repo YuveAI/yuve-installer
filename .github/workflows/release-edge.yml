@@ -200,7 +200,7 @@ jobs:
           if ($cfg.products.PSObject.Properties.Name -contains 'yuve-desktop') { throw 'launcher.json still lists yuve-desktop' }
           Write-Host 'uninstall removed Yuve Desktop, its shortcut and its launcher record'
 
-      - name: E2E install and uninstall Yuve Harness
+      - name: E2E install, migrate, time and uninstall Yuve Harness
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -217,41 +217,78 @@ jobs:
             if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" } }
             return $p.ExitCode
           }
-          # Use this commit's embedded catalog, which is not live yet.
           Remove-Item -LiteralPath (Join-Path $env:YUVE_LAUNCHER_DATA 'catalog.cache.json') -Force -ErrorAction SilentlyContinue
           $env:YUVE_CATALOG_URL = 'http://127.0.0.1:9/catalog.json'
+
+          # 1. Seed a legacy folder-based harness install + real user data in ~/.yuve
+          $harnessDir = Join-Path $dir 'harness'
+          New-Item -ItemType Directory -Force -Path (Join-Path $harnessDir 'gui'), (Join-Path $harnessDir 'bin'), (Join-Path $harnessDir 'install') | Out-Null
+          Set-Content -LiteralPath (Join-Path $harnessDir 'gui\Yuve Harness.exe') -Value 'legacy'
+          Set-Content -LiteralPath (Join-Path $harnessDir 'bin\yuve.cmd') -Value '@echo legacy'
+          Set-Content -LiteralPath (Join-Path $harnessDir 'install\old.txt') -Value 'legacy'
+          $shared = Join-Path $env:USERPROFILE '.yuve'
+          $hadShared = Test-Path -LiteralPath $shared
+          New-Item -ItemType Directory -Force -Path $shared | Out-Null
+          $legacyHomeGui = Join-Path $shared 'gui'
+          New-Item -ItemType Directory -Force -Path $legacyHomeGui | Out-Null
+          Set-Content -LiteralPath (Join-Path $legacyHomeGui 'Yuve Harness.exe') -Value 'legacy-home'
+          $memFile = Join-Path $shared 'MEMORY.md'
+          Set-Content -LiteralPath $memFile -Value 'keep-user-memory-intact'
+
+          # 2. Cold install + migration timing (hard criterion: <= 60s)
           $sw = [Diagnostics.Stopwatch]::StartNew()
           $code = Invoke-Setup @('--install', 'yuve-harness', '--dir', $dir, '--silent')
           $sw.Stop()
-          Write-Host ("harness install exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
+          Write-Host ("harness cold install + migration exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
           if ($code -ne 0) { throw "harness install exited with $code" }
-          $yuve = Join-Path $dir 'harness\bin\yuve.cmd'
+          if ($sw.Elapsed.TotalSeconds -gt 60) { throw ("cold install took {0:n1}s, exceeding 60s limit" -f $sw.Elapsed.TotalSeconds) }
+
+          # 3. Verify install folder contains ONLY Yuve Harness.exe and user data is untouched
+          $items = @(Get-ChildItem -LiteralPath $harnessDir -Force)
+          $listing = $items | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }
+          Write-Host "harness install folder listing: $($listing -join ', ')"
+          $shotsDir = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force -Path $shotsDir | Out-Null
+          Set-Content -LiteralPath (Join-Path $shotsDir 'install-folder-listing.txt') -Value ($listing -join [Environment]::NewLine)
+          if ($items.Count -ne 1 -or $items[0].Name -ne 'Yuve Harness.exe') {
+            throw "Expected ONLY 'Yuve Harness.exe' in $harnessDir, found: $($listing -join ', ')"
+          }
+          if (Test-Path -LiteralPath $legacyHomeGui) { throw 'Migration left legacy ~/.yuve/gui behind!' }
+          if ((Get-Content -LiteralPath $memFile -Raw).Trim() -ne 'keep-user-memory-intact') {
+            throw 'Migration touched ~/.yuve/MEMORY.md!'
+          }
+
+          # 4. Verify CLI shim in %LOCALAPPDATA%\Yuve\bin\yuve.cmd
+          $yuve = Join-Path $env:LOCALAPPDATA 'Yuve\bin\yuve.cmd'
           if (-not (Test-Path -LiteralPath $yuve)) { throw "yuve.cmd missing at $yuve" }
           & $yuve --version
           if ($LASTEXITCODE -ne 0) { throw "yuve --version exited with $LASTEXITCODE" }
+
+          # 5. Verify Start Menu shortcut points directly to Yuve Harness.exe
+          $harnessExe = Join-Path $harnessDir 'Yuve Harness.exe'
           $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Yuve Harness.lnk'
           if (-not (Test-Path -LiteralPath $lnk)) { throw "Start Menu shortcut missing: $lnk" }
-          $ico = Join-Path $dir 'harness\shortcut.ico'
           $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
           Write-Host "harness shortcut: $($sc.TargetPath) $($sc.Arguments) icon $($sc.IconLocation)"
-          if ($sc.IconLocation -ne "$ico,0") { throw "unexpected Harness shortcut icon $($sc.IconLocation)" }
-          if ((Get-FileHash -LiteralPath $ico).Hash -ne (Get-FileHash -LiteralPath 'catalog\icons\yuve-harness.ico').Hash) { throw 'Harness shortcut icon differs from the catalog icon' }
-          $shared = Join-Path $env:USERPROFILE '.yuve'
+          if ($sc.TargetPath -ne $harnessExe) { throw "unexpected Harness shortcut target $($sc.TargetPath)" }
+          if ($sc.IconLocation -ne "$harnessExe,0") { throw "unexpected Harness shortcut icon $($sc.IconLocation)" }
+
+          # 6. Verify launcher DPAPI auth.json auto-detection
           $authFile = Join-Path $shared 'auth.json'
-          $hadShared = Test-Path -LiteralPath $shared
-          New-Item -ItemType Directory -Force -Path $shared | Out-Null
           Add-Type -AssemblyName System.Security
           $blob = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('yv_ci0123456789abcdefghij'), $null, 'CurrentUser')
           $doc = @{ schema = 1; server = 'https://yuve.dev'; user_id = 'ci'; email = 'ci@example.com'; name = 'ci'; api_key_dpapi = [Convert]::ToBase64String($blob) } | ConvertTo-Json
           [IO.File]::WriteAllText($authFile, $doc, (New-Object Text.UTF8Encoding $false))
           $status = (& $yuve status 2>&1 | ForEach-Object { "$_" }) -join [Environment]::NewLine
           Remove-Item -LiteralPath $authFile -Force
+          Remove-Item -LiteralPath $memFile -Force
           if (-not $hadShared) { Remove-Item -LiteralPath $shared -Recurse -Force }
           if ($status -notmatch 'launcher:auth.json') { Write-Host $status; throw 'Yuve Harness did not pick up the launcher sign-in' }
-          Write-Host 'Yuve Harness picked up the DPAPI-protected launcher sign-in'
+
+          # 7. Uninstall removes harness dir, shortcut, and hidden runtime without touching ~/.yuve
           $code = Invoke-Setup @('--uninstall', 'yuve-harness', '--silent')
           if ($code -ne 0) { throw "harness uninstall exited with $code" }
-          if (Test-Path -LiteralPath (Join-Path $dir 'harness')) { throw 'harness directory still exists after uninstall' }
+          if (Test-Path -LiteralPath $harnessDir) { throw 'harness directory still exists after uninstall' }
           if (Test-Path -LiteralPath $lnk) { throw 'Harness Start Menu shortcut still exists after uninstall' }
           Write-Host 'harness uninstall removed the harness directory'
 

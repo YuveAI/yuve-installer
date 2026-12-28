@@ -117,7 +117,7 @@ func (m *Manager) States(ctx context.Context, cat *catalog.Catalog) ([]ProductSt
 		st.HasConsole = p.ConsoleExecutable != ""
 		dir := productDir(cfg, p)
 		rec, tracked := cfg.Products[p.ID]
-		if tracked && exists(exePath(dir, p)) {
+		if tracked && exists(resolvedExePath(dir, p)) {
 			st.Installed = true
 			st.InstalledVersion = rec.Version
 			st.Path = dir
@@ -408,7 +408,7 @@ func (m *Manager) LaunchConsole(p catalog.Product) error {
 		return err
 	}
 	dir := productDir(cfg, p)
-	exe := filepath.Join(dir, filepath.FromSlash(p.ConsoleExecutable))
+	exe := consoleExePath(dir, p)
 	if _, ok := cfg.Products[p.ID]; !ok || !exists(exe) {
 		return fmt.Errorf("the console of %s is not installed", p.Name)
 	}
@@ -422,7 +422,7 @@ func (m *Manager) Launch(p catalog.Product) error {
 		return err
 	}
 	dir := productDir(cfg, p)
-	exe := exePath(dir, p)
+	exe := resolvedExePath(dir, p)
 	if _, ok := cfg.Products[p.ID]; !ok || !exists(exe) {
 		return fmt.Errorf("%s is not installed", p.Name)
 	}
@@ -455,6 +455,7 @@ func (m *Manager) uninstall(ctx context.Context, p catalog.Product, e Emit) erro
 			deleteShortcut(name)
 		}
 		removeFromUserPath(filepath.Join(dir, "bin"))
+		cleanupHarnessHiddenRuntime()
 	}
 	if p.Kind == "harness" || p.ShortcutIconURL != "" {
 		_ = os.Remove(filepath.Join(dir, shortcutIconFile))

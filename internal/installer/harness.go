@@ -22,6 +22,9 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	}
 	dest := productDir(cfg, p)
 	emit(e, p.ID, StageDownloading, 3)
+	if man, ok := m.tryFetchSingleExeManifest(ctx, p.Manifest); ok {
+		return m.installHarnessSingleExe(ctx, p, e, cfg, dest, man)
+	}
 	if err := os.MkdirAll(cfg.InstallDir, 0o755); err != nil {
 		return fmt.Errorf("cannot create the install folder: %w", err)
 	}
