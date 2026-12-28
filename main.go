@@ -23,7 +23,7 @@ func main() {
 	}
 	err = wails.Run(&options.App{
 		Title:            "Yuve",
-		Width:            620,
+		Width:            700,
 		Height:           440,
 		DisableResize:    true,
 		BackgroundColour: &options.RGBA{R: 0x11, G: 0x16, B: 0x17, A: 255},

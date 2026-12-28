@@ -245,15 +245,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Render the launcher UI at 620x440 @2x
+      - name: Render the launcher UI at 700x440 @2x
         run: |
           set -euo pipefail
           mkdir -p shots
           browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
           "$browser" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
-            --force-device-scale-factor=2 --window-size=620,440 --virtual-time-budget=3000 \
+            --force-device-scale-factor=2 --window-size=700,440 --virtual-time-budget=3000 \
             --screenshot="$PWD/shots/launcher-ui.png" "file://$PWD/frontend/dist/index.html"
-          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);w,h=struct.unpack('>II', d[16:24]);print(w,h);assert (w,h)==(1240,880)"
+          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);w,h=struct.unpack('>II', d[16:24]);print(w,h);assert (w,h)==(1400,880)"
 
       - uses: actions/upload-artifact@v4
         with:

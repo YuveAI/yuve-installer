@@ -51,7 +51,6 @@
       var badges = "";
       if (p.installed) {
         badges += '<span class="badge installed">Installed' + (p.installedVersion ? " " + esc(p.installedVersion) : "") + "</span>";
-        if (p.updateAvailable) badges += '<span class="badge update">Update ' + esc(p.latestVersion) + "</span>";
       } else if (p.latestVersion) {
         badges += '<span class="badge">' + esc(p.latestVersion) + "</span>";
       }
@@ -83,7 +82,8 @@
       html += '<section class="card" data-id="' + esc(p.id) + '">' +
         '<div class="card-icon">' + (ICONS[p.id] || DEFAULT_ICON) + "</div>" +
         '<div class="card-body"><div class="card-title"><span class="card-name">' + esc(p.name) + "</span>" + badges + "</div>" +
-        '<div class="card-desc">' + esc(p.description) + "</div>" + status + "</div>" +
+        '<div class="card-desc">' + esc(p.description) + "</div>" +
+        status + "</div>" +
         '<div class="actions">' + actions + "</div></section>";
     });
     productsEl.innerHTML = html;
