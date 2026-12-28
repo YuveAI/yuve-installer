@@ -114,6 +114,16 @@ jobs:
           ls -la "$exe"
           sha256sum "$exe"
 
+      - name: Check the window opens at three quarters of the screen
+        shell: pwsh
+        run: ./scripts/check-window.ps1 -Exe (Join-Path $env:RUNNER_TEMP 'release\YuveLauncher.exe') -OutDir (Join-Path $env:RUNNER_TEMP 'shots')
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-ui
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: error
+
       - name: E2E install, verify and uninstall Yuve Desktop
         shell: pwsh
         run: |
@@ -259,31 +269,8 @@ jobs:
           retention-days: 3
           if-no-files-found: error
 
-  screenshot:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Render the launcher UI at 700x440 @2x
-        run: |
-          set -euo pipefail
-          mkdir -p shots
-          browser=$(command -v google-chrome || command -v google-chrome-stable || command -v chromium)
-          "$browser" --headless=new --no-sandbox --disable-gpu --hide-scrollbars \
-            --force-device-scale-factor=2 --window-size=700,440 --virtual-time-budget=3000 \
-            --screenshot="$PWD/shots/launcher-ui.png" "file://$PWD/frontend/dist/index.html"
-          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);w,h=struct.unpack('>II', d[16:24]);print(w,h);assert (w,h)==(1400,880)"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: launcher-ui
-          path: shots/
-          if-no-files-found: error
-
   deploy:
-    needs: [test, windows, screenshot]
+    needs: [test, windows]
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 20
