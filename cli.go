@@ -12,15 +12,15 @@ import (
 	"github.com/YuveAI/yuve-installer/internal/installer"
 )
 
-const usage = `Yuve Setup
+const usage = `Yuve Launcher
 
 Usage:
-  Yuve-Setup.exe                                   open the launcher window
-  Yuve-Setup.exe --list [--json]
-  Yuve-Setup.exe --install <id> [--dir <path>] [--silent]
-  Yuve-Setup.exe --update <id> [--dir <path>] [--silent]
-  Yuve-Setup.exe --uninstall <id> [--silent]
-  Yuve-Setup.exe --launch <id>
+  YuveLauncher.exe                                   open the launcher window
+  YuveLauncher.exe --list [--json]
+  YuveLauncher.exe --install <id> [--dir <path>] [--silent]
+  YuveLauncher.exe --update <id> [--dir <path>] [--silent]
+  YuveLauncher.exe --uninstall <id> [--silent]
+  YuveLauncher.exe --launch <id>
 `
 
 // runCLI handles headless flags. handled is false when the GUI should start.
@@ -35,7 +35,7 @@ func runCLI(args []string) (code int, handled bool) {
 			os.Stderr = f
 		}
 	}
-	fs := flag.NewFlagSet("Yuve-Setup", flag.ContinueOnError)
+	fs := flag.NewFlagSet("YuveLauncher", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	list := fs.Bool("list", false, "")
 	asJSON := fs.Bool("json", false, "")
@@ -48,7 +48,7 @@ func runCLI(args []string) (code int, handled bool) {
 	showVersion := fs.Bool("version", false, "")
 	help := fs.Bool("help", false, "")
 	if err := fs.Parse(args); err != nil {
-		fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+		fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 		fmt.Fprint(os.Stderr, usage)
 		return 2, true
 	}
@@ -57,24 +57,24 @@ func runCLI(args []string) (code int, handled bool) {
 		return 0, true
 	}
 	if *showVersion {
-		fmt.Println("Yuve Setup " + launcherVersion)
+		fmt.Println("Yuve Launcher " + launcherVersion)
 		return 0, true
 	}
 
 	app, err := newApp()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+		fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 		return 1, true
 	}
 	ctx := context.Background()
 	if *dir != "" {
 		abs, err := filepath.Abs(*dir)
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}
 		if _, err := app.manager.SetInstallDir(abs); err != nil {
-			fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}
 	}
@@ -83,7 +83,7 @@ func runCLI(args []string) (code int, handled bool) {
 	case *list:
 		st, err := app.GetState()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}
 		if *asJSON {
@@ -113,7 +113,7 @@ func runCLI(args []string) (code int, handled bool) {
 			err = app.manager.Launch(p)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+			fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 			return 1, true
 		}
 		return 0, true
@@ -125,7 +125,7 @@ func runCLI(args []string) (code int, handled bool) {
 func (a *App) cliOp(ctx context.Context, id, op string) int {
 	p, err := a.product(id)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "Yuve Setup:", err)
+		fmt.Fprintln(os.Stderr, "Yuve Launcher:", err)
 		return 1
 	}
 	last := ""
@@ -148,7 +148,7 @@ func (a *App) cliOp(ctx context.Context, id, op string) int {
 		err = a.manager.Uninstall(ctx, p, emit)
 	}
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "Yuve Setup: %s %s failed: %v\n", op, p.Name, err)
+		fmt.Fprintf(os.Stderr, "Yuve Launcher: %s %s failed: %v\n", op, p.Name, err)
 		return 1
 	}
 	fmt.Printf("%s: %s complete\n", p.Name, op)

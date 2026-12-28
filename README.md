@@ -4,22 +4,22 @@
     <img src="assets/banner-yuve-light.svg" alt="Yuve" width="320" />
   </picture>
 
-  # Yuve Setup
+  # Yuve Launcher
 
   Unified installer and utility launcher for Yuve
 
   <p>
-    <a href="https://yuve.dev/installer/Yuve-Setup.exe"><img src="assets/btn-windows.svg" alt="Download for Windows" height="40" /></a>
+    <a href="https://yuve.dev/installer/YuveLauncher.exe"><img src="assets/btn-windows.svg" alt="Download for Windows" height="40" /></a>
   </p>
 </div>
 
 ---
 
-`Yuve-Setup.exe` is one Windows launcher for every Yuve utility. Download it once, choose an install folder, and install, open, update or remove each utility from the same window.
+`YuveLauncher.exe` is one Windows launcher for every Yuve utility. Download it once, choose an install folder, and install, open, update or remove each utility from the same window.
 
 ## Utilities
 
-The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/catalog.json), so a new product can be added without rebuilding `Yuve-Setup.exe`.
+The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/catalog.json), so a new product can be added without rebuilding `YuveLauncher.exe`.
 
 | Utility | Description | Source |
 | --- | --- | --- |
@@ -37,10 +37,10 @@ The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/cat
 ## Command line
 
 ```text
-Yuve-Setup.exe --list
-Yuve-Setup.exe --install yuve-desktop --dir C:\Yuve --silent
-Yuve-Setup.exe --update yuve-harness --silent
-Yuve-Setup.exe --uninstall yuve-desktop --silent
+YuveLauncher.exe --list
+YuveLauncher.exe --install yuve-desktop --dir C:\Yuve --silent
+YuveLauncher.exe --update yuve-harness --silent
+YuveLauncher.exe --uninstall yuve-desktop --silent
 ```
 
 ## Development
@@ -50,6 +50,6 @@ go test -race ./...
 wails build -platform windows/amd64 -trimpath
 ```
 
-The UI lives in `frontend/dist` (plain HTML, CSS and JavaScript). Pushes to `main` run `.github/workflows/release-edge.yml`, which builds and tests `Yuve-Setup.exe` on `windows-latest` and publishes `Yuve-Setup.exe`, `catalog.json`, `manifest.json` and `SHA256SUMS` to `https://yuve.dev/installer/`.
+The UI lives in `frontend/dist` (plain HTML, CSS and JavaScript). Pushes to `main` run `.github/workflows/release-edge.yml`, which builds and tests `YuveLauncher.exe` on `windows-latest` and publishes `YuveLauncher.exe`, `catalog.json`, `manifest.json` and `SHA256SUMS` to `https://yuve.dev/installer/`.
 
 Release checksums are listed in [`SHA256SUMS`](https://yuve.dev/installer/SHA256SUMS).

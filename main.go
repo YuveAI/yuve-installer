@@ -22,7 +22,7 @@ func main() {
 		os.Exit(1)
 	}
 	err = wails.Run(&options.App{
-		Title:            "Yuve",
+		Title:            "Yuve Launcher",
 		Width:            700,
 		Height:           440,
 		DisableResize:    true,

@@ -171,7 +171,7 @@ func fetch(ctx context.Context, client *http.Client, url string) ([]byte, error)
 		return nil, err
 	}
 	req.Header.Set("Cache-Control", "no-cache")
-	req.Header.Set("User-Agent", "Yuve-Setup")
+	req.Header.Set("User-Agent", "YuveLauncher")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

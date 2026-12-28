@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       force_setup:
-        description: Rebuild Yuve-Setup.exe even if the launcher code did not change
+        description: Rebuild YuveLauncher.exe even if the launcher code did not change
         type: boolean
         default: false
   pull_request:
@@ -58,7 +58,7 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Decide whether to rebuild Yuve-Setup.exe
+      - name: Decide whether to rebuild YuveLauncher.exe
         id: decide
         shell: bash
         env:
@@ -73,12 +73,12 @@ jobs:
             base=$(git rev-parse "$GITHUB_SHA^")
             if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; fi
             if git diff --quiet "$base" "$GITHUB_SHA" -- '*.go' go.mod go.sum frontend build wails.json; then
-              if curl -fsSL --max-time 60 -o "$RUNNER_TEMP/release/Yuve-Setup.exe" https://yuve.dev/installer/Yuve-Setup.exe \
-                 && [ "$(head -c 2 "$RUNNER_TEMP/release/Yuve-Setup.exe")" = "MZ" ]; then
+              if curl -fsSL --max-time 60 -o "$RUNNER_TEMP/release/YuveLauncher.exe" https://yuve.dev/installer/YuveLauncher.exe \
+                 && [ "$(head -c 2 "$RUNNER_TEMP/release/YuveLauncher.exe")" = "MZ" ]; then
                 rebuilt=0
-                echo "Reusing published Yuve-Setup.exe (launcher code unchanged)"
+                echo "Reusing published YuveLauncher.exe (launcher code unchanged)"
               else
-                echo "Published Yuve-Setup.exe is missing; building it"
+                echo "Published YuveLauncher.exe is missing; building it"
               fi
             else
               echo "Rebuilding because launcher code changed"
@@ -88,20 +88,20 @@ jobs:
           fi
           echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
 
-      - name: Build Yuve-Setup.exe with Wails
+      - name: Build YuveLauncher.exe with Wails
         if: steps.decide.outputs.rebuilt == '1'
         shell: bash
         run: |
           set -euo pipefail
           go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
           "$(go env GOPATH)/bin/wails" build -platform windows/amd64 -trimpath -clean
-          cp build/bin/Yuve-Setup.exe "$RUNNER_TEMP/release/Yuve-Setup.exe"
+          cp build/bin/YuveLauncher.exe "$RUNNER_TEMP/release/YuveLauncher.exe"
 
       - name: Check the binary
         shell: bash
         run: |
           set -euo pipefail
-          exe="$RUNNER_TEMP/release/Yuve-Setup.exe"
+          exe="$RUNNER_TEMP/release/YuveLauncher.exe"
           test "$(head -c 2 "$exe")" = "MZ"
           ls -la "$exe"
           sha256sum "$exe"
@@ -110,7 +110,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:RUNNER_TEMP 'release\Yuve-Setup.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'release\YuveLauncher.exe'
           $work = Join-Path $env:RUNNER_TEMP 'e2e'
           New-Item -ItemType Directory -Force -Path $work | Out-Null
           $env:YUVE_LAUNCHER_DATA = Join-Path $work 'data'
@@ -186,7 +186,7 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $exe = Join-Path $env:RUNNER_TEMP 'release\Yuve-Setup.exe'
+          $exe = Join-Path $env:RUNNER_TEMP 'release\YuveLauncher.exe'
           $work = Join-Path $env:RUNNER_TEMP 'e2e'
           $env:YUVE_LAUNCHER_DATA = Join-Path $work 'data'
           $dir = Join-Path $work 'Yuve'
@@ -220,12 +220,12 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/release"
           cp catalog/catalog.json "$out/catalog.json"
-          setup=$(sha256sum < "$out/Yuve-Setup.exe" | cut -d' ' -f1)
-          size=$(stat -c %s "$out/Yuve-Setup.exe")
+          setup=$(sha256sum < "$out/YuveLauncher.exe" | cut -d' ' -f1)
+          size=$(stat -c %s "$out/YuveLauncher.exe")
           jq -n --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
             --arg catalog "$(sha256sum < "$out/catalog.json" | cut -d' ' -f1)" \
-            '{name:"Yuve Setup", version:"1.0.0", commit:$commit, file:"Yuve-Setup.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
-          (cd "$out" && for f in Yuve-Setup.exe catalog.json manifest.json; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
+            '{name:"Yuve Launcher", version:"1.0.0", commit:$commit, file:"YuveLauncher.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
+          (cd "$out" && for f in YuveLauncher.exe catalog.json manifest.json; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "setup_sha256=$setup" >> "$GITHUB_OUTPUT"
           cat "$out/manifest.json"
 
@@ -342,6 +342,10 @@ jobs:
                 case "$e" in releases|latest) echo "reserved name $e" >&2; exit 1 ;; esac
                 ln -sfn "latest/$e" "$base/$e"
               done
+              # Drop links left by earlier releases (for example a renamed binary).
+              for link in "$base"/*; do
+                if [ -L "$link" ] && [ ! -e "$link" ]; then echo "removing stale $(basename "$link")"; rm -f "$link"; fi
+              done
               echo "latest -> $name"
               ;;
             rollback)
@@ -381,7 +385,7 @@ jobs:
           EXPECT_SHA: ${{ needs.windows.outputs.setup_sha256 }}
         run: |
           set -euo pipefail
-          for p in /installer/Yuve-Setup.exe /installer/catalog.json /installer/manifest.json /installer/SHA256SUMS /edge-health /install.sh; do
+          for p in /installer/YuveLauncher.exe /installer/catalog.json /installer/manifest.json /installer/SHA256SUMS /edge-health /install.sh; do
             code=""
             for _ in 1 2 3 4 5 6; do
               code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://yuve.dev$p" || true)
@@ -391,7 +395,7 @@ jobs:
             echo "$code $p"
             [ "$code" = 200 ]
           done
-          curl -fsS --max-time 60 -o "$RUNNER_TEMP/live.exe" https://yuve.dev/installer/Yuve-Setup.exe
+          curl -fsS --max-time 60 -o "$RUNNER_TEMP/live.exe" https://yuve.dev/installer/YuveLauncher.exe
           test "$(head -c 2 "$RUNNER_TEMP/live.exe")" = "MZ"
           test "$(sha256sum "$RUNNER_TEMP/live.exe" | cut -d' ' -f1)" = "$EXPECT_SHA"
           curl -fsS --max-time 20 https://yuve.dev/installer/catalog.json | jq -e '.schema == 1' >/dev/null

@@ -138,7 +138,7 @@ func (m *Manager) getJSON(ctx context.Context, url string, v any) error {
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Yuve-Setup")
+	req.Header.Set("User-Agent", "YuveLauncher")
 	req.Header.Set("Cache-Control", "no-cache")
 	resp, err := m.Client.Do(req)
 	if err != nil {
@@ -309,7 +309,7 @@ func (m *Manager) download(ctx context.Context, url, dest string, size int64, pr
 	if err != nil {
 		return err
 	}
-	req.Header.Set("User-Agent", "Yuve-Setup")
+	req.Header.Set("User-Agent", "YuveLauncher")
 	resp, err := m.Client.Do(req)
 	if err != nil {
 		return err
