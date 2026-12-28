@@ -42,7 +42,9 @@ func pickScreen(screens []runtime.Screen) (runtime.Screen, bool) {
 }
 
 // showWindow sizes the hidden window to three quarters of the screen in
-// logical pixels and then reveals it.
+// logical pixels and then reveals it. The window is normally created at that
+// size already (initialWindowSize), so this only corrects it when the window
+// is on a screen with another size, and it does so while still hidden.
 func showWindow(ctx context.Context) {
 	windowOnce.Do(func() {
 		defer runtime.WindowShow(ctx)

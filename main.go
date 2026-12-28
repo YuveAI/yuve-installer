@@ -22,10 +22,11 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
+	width, height := initialWindowSize()
 	err = wails.Run(&options.App{
 		Title:            "Yuve Launcher",
-		Width:            700,
-		Height:           440,
+		Width:            width,
+		Height:           height,
 		MinWidth:         minWindowWidth,
 		MinHeight:        minWindowHeight,
 		DisableResize:    false,

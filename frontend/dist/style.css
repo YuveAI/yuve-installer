@@ -84,6 +84,7 @@ button { font: inherit; color: inherit; }
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   scrollbar-width: thin;
   display: flex;
   flex-direction: column;
@@ -319,6 +320,8 @@ button { font: inherit; color: inherit; }
   opacity: 0;
   transition: opacity 300ms ease;
 }
+/* The catalog behind the modal is blurred from the very first frame (body.locked),
+   and the modal only fades: no movement or scaling, so nothing shifts on open. */
 .modal {
   position: relative;
   width: min(400px, calc(100vw - 48px));
@@ -329,18 +332,15 @@ button { font: inherit; color: inherit; }
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.04);
   text-align: center;
   opacity: 0;
-  transform: translateY(10px) scale(0.97);
-  transition: opacity 300ms ease, transform 300ms ease;
+  transition: opacity 300ms ease;
 }
 .locked .gate { visibility: visible; pointer-events: auto; transition: none; }
 .locked .gate-scrim { opacity: 1; transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1); }
 .locked .modal {
   opacity: 1;
-  transform: translateY(0) scale(1);
-  transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1), transform 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .booting .gate-scrim, .booting .modal { opacity: 0; }
-.booting .modal { transform: translateY(10px) scale(0.97); }
 .instant .app, .instant .gate, .instant .gate-scrim, .instant .modal { transition: none !important; }
 
 .modal-brand { display: flex; align-items: center; justify-content: center; gap: 9px; }
@@ -354,11 +354,10 @@ button { font: inherit; color: inherit; }
   flex-direction: column;
   justify-content: center;
   opacity: 0;
-  transform: translateY(6px);
   pointer-events: none;
-  transition: opacity 220ms ease, transform 260ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: opacity 220ms ease;
 }
-.pane.active { opacity: 1; transform: none; pointer-events: auto; }
+.pane.active { opacity: 1; pointer-events: auto; }
 
 .modal-actions { display: flex; flex-direction: column; gap: 12px; }
 .modal-actions .btn { height: 42px; border-radius: 10px; }
