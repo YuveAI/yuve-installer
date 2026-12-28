@@ -1,0 +1,53 @@
+<div align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/banner-yuve-dark.svg" />
+    <img src="assets/banner-yuve-light.svg" alt="Yuve" width="320" />
+  </picture>
+
+  # Yuve Setup
+
+  Unified installer and utility launcher for Yuve
+
+  <p>
+    <a href="https://yuve.dev/installer/Yuve-Setup.exe"><img src="assets/btn-windows.svg" alt="Download for Windows" height="40" /></a>
+  </p>
+</div>
+
+---
+
+`Yuve-Setup.exe` is one Windows launcher for every Yuve utility. Download it once, choose an install folder, and install, open, update or remove each utility from the same window.
+
+## Utilities
+
+The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/catalog.json), so a new product can be added without rebuilding `Yuve-Setup.exe`.
+
+| Utility | Description | Source |
+| --- | --- | --- |
+| Yuve Harness | CLI & AI agent runtime | `https://yuve.dev/install.ps1` |
+| Yuve Desktop | Cross-platform Yuve chat client | `https://yuve.dev/download/windows/Yuve-Windows.zip` |
+
+## How it works
+
+- The launcher loads `https://yuve.dev/installer/catalog.json`, keeps the last good copy, and falls back to the catalog embedded at build time.
+- The chosen install folder and installed versions are stored in `%APPDATA%\Yuve\launcher.json`. The default folder is `%LOCALAPPDATA%\Yuve`.
+- Yuve Desktop is downloaded, checked against the SHA-256 in `latest.json`, unpacked and swapped into `<install folder>\desktop` atomically. A Start Menu shortcut is created.
+- Yuve Harness is installed with the official `install.ps1` into `<install folder>\harness` and checked with `yuve --version`.
+- Downloads are verified before anything already installed is replaced, so a failed update leaves the previous version in place.
+
+## Command line
+
+```text
+Yuve-Setup.exe --list
+Yuve-Setup.exe --install yuve-desktop --dir C:\Yuve --silent
+Yuve-Setup.exe --update yuve-harness --silent
+Yuve-Setup.exe --uninstall yuve-desktop --silent
+```
+
+## Development
+
+```text
+go test -race ./...
+wails build -platform windows/amd64 -trimpath
+```
+
+The UI lives in `frontend/dist` (plain HTML, CSS and JavaScript). Pushes to `main` run `.github/workflows/release-edge.yml`, which builds and tests `Yuve-Setup.exe` on `windows-latest` and publishes `Yuve-Setup.exe`, `catalog.json`, `manifest.json` and `SHA256SUMS` to `https://yuve.dev/installer/`.

@@ -1,0 +1,187 @@
+@font-face {
+  font-family: "Onest";
+  src: url("fonts/Onest.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: block;
+}
+
+:root {
+  --bg: #111617;
+  --card: #182022;
+  --border: #263235;
+  --text: #f0f4f4;
+  --muted: #8fa0a3;
+  --mint: #6ed2cb;
+  --danger: #d98a92;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Onest", "Segoe UI", system-ui, sans-serif;
+  font-size: 14px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  cursor: default;
+}
+
+button { font: inherit; color: inherit; }
+
+.app {
+  height: 100%;
+  padding: 20px 22px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.header { display: flex; align-items: center; justify-content: space-between; }
+
+.brand { display: flex; align-items: center; gap: 10px; }
+.mark { width: 30px; height: 30px; display: block; }
+.wordmark { font-size: 21px; font-weight: 600; letter-spacing: -0.01em; }
+
+.folder {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 6px 0 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card);
+}
+.folder-icon { width: 17px; height: 17px; flex: none; }
+.folder-label { color: var(--muted); white-space: nowrap; }
+.folder-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+  color: var(--text);
+}
+.folder-path::after { content: "\200E"; }
+
+.products {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.card {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 18px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card);
+  overflow: hidden;
+}
+
+.card-icon {
+  width: 46px;
+  height: 46px;
+  flex: none;
+  border-radius: 12px;
+  background: #111617;
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+.card-icon svg { width: 26px; height: 26px; display: block; }
+
+.card-body { flex: 1; min-width: 0; }
+.card-title { display: flex; align-items: center; gap: 8px; }
+.card-name { font-size: 16px; font-weight: 600; }
+.card-desc { margin-top: 3px; color: var(--muted); font-size: 13.5px; }
+
+.badge {
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.badge.installed { color: var(--mint); border-color: rgba(110, 210, 203, 0.35); }
+.badge.update { color: #e6c27a; border-color: rgba(230, 194, 122, 0.35); }
+
+.stage {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.stage.error { color: var(--danger); }
+.bar {
+  flex: 1;
+  height: 4px;
+  border-radius: 999px;
+  background: #263235;
+  overflow: hidden;
+}
+.bar > i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--mint);
+  transition: width 220ms ease;
+}
+
+.actions { display: flex; align-items: center; gap: 8px; flex: none; }
+
+.btn {
+  height: 34px;
+  padding: 0 16px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
+  background: transparent;
+  cursor: pointer;
+  font-weight: 500;
+  transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+}
+.btn:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.btn:disabled { opacity: 0.55; cursor: default; }
+
+.btn-primary {
+  min-width: 104px;
+  background: #182022;
+  border-color: #314043;
+  color: var(--mint);
+  font-weight: 600;
+}
+.btn-primary:hover:not(:disabled) { background: #1d2729; border-color: rgba(110, 210, 203, 0.45); }
+
+.btn-ghost { color: var(--muted); border-color: transparent; padding: 0 12px; height: 30px; }
+.btn-ghost:hover:not(:disabled) { color: var(--text); background: #1d2729; }
+
+.btn-quiet { color: var(--muted); }
+.btn-quiet:hover:not(:disabled) { color: var(--text); background: #1d2729; }
+
+.toast {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  border-radius: 9px;
+  background: #1d2729;
+  border: 1px solid var(--border);
+  color: var(--text);
+  font-size: 13px;
+}

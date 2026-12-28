@@ -1,0 +1,136 @@
+package installer
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"github.com/YuveAI/yuve-installer/internal/catalog"
+	"github.com/YuveAI/yuve-installer/internal/config"
+)
+
+func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit) error {
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	dest := productDir(cfg, p)
+	emit(e, p.ID, StageDownloading, 3)
+	if err := os.MkdirAll(cfg.InstallDir, 0o755); err != nil {
+		return fmt.Errorf("cannot create the install folder: %w", err)
+	}
+	work, err := os.MkdirTemp(cfg.InstallDir, ".yuve-download-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	script := filepath.Join(work, "install.ps1")
+	if err := m.download(ctx, p.Installer, script, 0, nil); err != nil {
+		return fmt.Errorf("could not download the Yuve Harness installer: %w", err)
+	}
+	emit(e, p.ID, StageChecking, 10)
+	head, err := os.ReadFile(script)
+	if err != nil {
+		return err
+	}
+	if len(head) < 100 || !strings.Contains(string(head), "YUVE_HOME") {
+		return fmt.Errorf("the Yuve Harness installer script looks invalid")
+	}
+
+	version, _ := m.latestVersion(ctx, p)
+
+	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
+	cmd.Env = harnessEnv(dest)
+	hideWindow(cmd)
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("could not start PowerShell: %w", err)
+	}
+	var tail []string
+	scanner := bufio.NewScanner(stdout)
+	scanner.Buffer(make([]byte, 64<<10), 1<<20)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" {
+			continue
+		}
+		tail = append(tail, line)
+		if len(tail) > 15 {
+			tail = tail[1:]
+		}
+		stage, pct := harnessStage(line)
+		if stage != "" {
+			emit(e, p.ID, stage, pct)
+		}
+	}
+	if err := cmd.Wait(); err != nil {
+		return fmt.Errorf("Yuve Harness installation failed: %s", strings.Join(tail, " | "))
+	}
+
+	emit(e, p.ID, StageSettingUp, 92)
+	exe := exePath(dest, p)
+	if !exists(exe) {
+		return fmt.Errorf("Yuve Harness was not found at %s after installation", exe)
+	}
+	out, err := runVersion(ctx, exe)
+	if err != nil {
+		return fmt.Errorf("yuve --version failed: %w", err)
+	}
+	if version == "" {
+		version = parseVersion(out)
+	}
+	_, err = m.Store.Update(func(c *config.Config) error {
+		c.Products[p.ID] = config.Installed{Version: version, Path: dest}
+		return nil
+	})
+	emit(e, p.ID, StageSettingUp, 98)
+	return err
+}
+
+func harnessEnv(dest string) []string {
+	env := os.Environ()
+	out := env[:0:0]
+	for _, kv := range env {
+		k := strings.ToUpper(strings.SplitN(kv, "=", 2)[0])
+		if k == "YUVE_HOME" || k == "YUVE_INSTALL_HOME" || k == "YUVE_RELEASE_URL" {
+			continue
+		}
+		out = append(out, kv)
+	}
+	return append(out, "YUVE_HOME="+dest)
+}
+
+func harnessStage(line string) (string, int) {
+	l := strings.ToLower(line)
+	switch {
+	case strings.Contains(l, "downloading"):
+		return StageDownloading, 25
+	case strings.Contains(l, "already up to date"):
+		return StageChecking, 40
+	case strings.Contains(l, "installing dependencies"):
+		return StageInstalling, 65
+	case strings.Contains(l, "installing yuve into"):
+		return StageDownloading, 15
+	case strings.Contains(l, "is installed"):
+		return StageSettingUp, 88
+	}
+	return "", 0
+}
+
+func parseVersion(out string) string {
+	for _, f := range strings.Fields(out) {
+		if len(f) > 0 && f[0] >= '0' && f[0] <= '9' {
+			return f
+		}
+	}
+	return strings.TrimSpace(out)
+}

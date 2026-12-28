@@ -1,0 +1,16 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "Yuve Setup",
+  "outputfilename": "Yuve-Setup",
+  "frontend:dir": "frontend",
+  "frontend:install": "",
+  "frontend:build": "",
+  "wailsjsdir": "",
+  "info": {
+    "companyName": "Yuve",
+    "productName": "Yuve Setup",
+    "productVersion": "1.0.0",
+    "copyright": "Copyright © 2026 Yuve",
+    "comments": "Unified installer and utility launcher for Yuve"
+  }
+}

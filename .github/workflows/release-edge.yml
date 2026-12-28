@@ -1,0 +1,419 @@
+name: release-edge
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      force_setup:
+        description: Rebuild Yuve-Setup.exe even if the launcher code did not change
+        type: boolean
+        default: false
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-edge-${{ github.event_name == 'pull_request' && github.ref || 'prod' }}
+  cancel-in-progress: false
+
+env:
+  WAILS_VERSION: v2.17.5
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Unit tests
+        run: |
+          set -euo pipefail
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          go test -race ./...
+      - name: Validate catalog
+        run: jq -e '.schema == 1 and (.products | length >= 2)' catalog/catalog.json
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    outputs:
+      rebuilt: ${{ steps.decide.outputs.rebuilt }}
+      setup_sha256: ${{ steps.sums.outputs.setup_sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Decide whether to rebuild Yuve-Setup.exe
+        id: decide
+        shell: bash
+        env:
+          FORCE_SETUP: ${{ inputs.force_setup }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          rebuilt=1
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_SETUP" = "true" ]; then
+            echo "Rebuilding because force_setup was requested"
+          elif git rev-parse --verify -q "$GITHUB_SHA^" >/dev/null; then
+            base=$(git rev-parse "$GITHUB_SHA^")
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; fi
+            if git diff --quiet "$base" "$GITHUB_SHA" -- '*.go' go.mod go.sum frontend build wails.json; then
+              if curl -fsSL --max-time 60 -o "$RUNNER_TEMP/release/Yuve-Setup.exe" https://yuve.dev/installer/Yuve-Setup.exe \
+                 && [ "$(head -c 2 "$RUNNER_TEMP/release/Yuve-Setup.exe")" = "MZ" ]; then
+                rebuilt=0
+                echo "Reusing published Yuve-Setup.exe (launcher code unchanged)"
+              else
+                echo "Published Yuve-Setup.exe is missing; building it"
+              fi
+            else
+              echo "Rebuilding because launcher code changed"
+            fi
+          else
+            echo "Rebuilding because there is no previous commit"
+          fi
+          echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
+
+      - name: Build Yuve-Setup.exe with Wails
+        if: steps.decide.outputs.rebuilt == '1'
+        shell: bash
+        run: |
+          set -euo pipefail
+          go install github.com/wailsapp/wails/v2/cmd/wails@${WAILS_VERSION}
+          "$(go env GOPATH)/bin/wails" build -platform windows/amd64 -trimpath -clean
+          cp build/bin/Yuve-Setup.exe "$RUNNER_TEMP/release/Yuve-Setup.exe"
+
+      - name: Check the binary
+        shell: bash
+        run: |
+          set -euo pipefail
+          exe="$RUNNER_TEMP/release/Yuve-Setup.exe"
+          test "$(head -c 2 "$exe")" = "MZ"
+          ls -la "$exe"
+          sha256sum "$exe"
+
+      - name: E2E install, verify and uninstall Yuve Desktop
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'release\Yuve-Setup.exe'
+          $work = Join-Path $env:RUNNER_TEMP 'e2e'
+          New-Item -ItemType Directory -Force -Path $work | Out-Null
+          $env:YUVE_LAUNCHER_DATA = Join-Path $work 'data'
+          $dir = Join-Path $work 'Yuve'
+          $log = Join-Path $work 'setup.log'
+
+          function Invoke-Setup([string[]]$SetupArgs) {
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+            $env:YUVE_SETUP_LOG = $log
+            $p = Start-Process -FilePath $exe -ArgumentList $SetupArgs -Wait -PassThru
+            Remove-Item Env:YUVE_SETUP_LOG -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" } }
+            return $p.ExitCode
+          }
+
+          Write-Host '== --list'
+          $code = Invoke-Setup @('--list')
+          if ($code -ne 0) { throw "--list exited with $code" }
+
+          Write-Host '== --install yuve-desktop --silent'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $code = Invoke-Setup @('--install', 'yuve-desktop', '--dir', $dir, '--silent')
+          $sw.Stop()
+          Write-Host ("install exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
+          if ($code -ne 0) { throw "install exited with $code" }
+
+          $installed = Join-Path $dir 'desktop\Yuve.exe'
+          if (-not (Test-Path -LiteralPath $installed)) { throw "Yuve.exe was not installed at $installed" }
+          Write-Host "installed: $installed ($((Get-Item -LiteralPath $installed).Length) bytes)"
+
+          $latest = Invoke-RestMethod -Uri 'https://yuve.dev/download/windows/latest.json'
+          $zip = Join-Path $work 'Yuve-Windows.zip'
+          Invoke-WebRequest -Uri 'https://yuve.dev/download/windows/Yuve-Windows.zip' -OutFile $zip
+          $zipSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
+          if ($zipSha -ne $latest.sha256.ToLowerInvariant()) { throw "published zip SHA-256 $zipSha does not match latest.json $($latest.sha256)" }
+          Write-Host "download SHA-256 matches latest.json: $zipSha"
+
+          $cfg = Get-Content -LiteralPath (Join-Path $env:YUVE_LAUNCHER_DATA 'launcher.json') -Raw | ConvertFrom-Json
+          $rec = $cfg.products.'yuve-desktop'
+          if (-not $rec) { throw 'launcher.json has no yuve-desktop record' }
+          if ($rec.sha256 -ne $zipSha) { throw "launcher recorded SHA-256 $($rec.sha256), expected $zipSha" }
+          Write-Host "launcher verified and recorded SHA-256 $($rec.sha256), version $($rec.version)"
+
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [IO.Compression.ZipFile]::OpenRead($zip)
+          try {
+            $entry = $archive.Entries | Where-Object { $_.FullName -eq 'Yuve.exe' } | Select-Object -First 1
+            $stream = $entry.Open()
+            try { $expected = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($stream)).ToLowerInvariant() } finally { $stream.Dispose() }
+          } finally { $archive.Dispose() }
+          $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $installed).Hash.ToLowerInvariant()
+          if ($actual -ne $expected) { throw "installed Yuve.exe SHA-256 $actual differs from the archive entry $expected" }
+          Write-Host "installed Yuve.exe matches the verified archive: $actual"
+
+          $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Yuve Desktop.lnk'
+          if (-not (Test-Path -LiteralPath $lnk)) { throw "Start Menu shortcut missing: $lnk" }
+          Write-Host "shortcut: $lnk"
+
+          Write-Host '== --list after install'
+          $code = Invoke-Setup @('--list')
+          if ($code -ne 0) { throw "--list exited with $code" }
+
+          Write-Host '== --uninstall yuve-desktop --silent'
+          $code = Invoke-Setup @('--uninstall', 'yuve-desktop', '--silent')
+          if ($code -ne 0) { throw "uninstall exited with $code" }
+          if (Test-Path -LiteralPath (Join-Path $dir 'desktop')) { throw 'desktop directory still exists after uninstall' }
+          if (Test-Path -LiteralPath $lnk) { throw 'Start Menu shortcut still exists after uninstall' }
+          $cfg = Get-Content -LiteralPath (Join-Path $env:YUVE_LAUNCHER_DATA 'launcher.json') -Raw | ConvertFrom-Json
+          if ($cfg.products.PSObject.Properties.Name -contains 'yuve-desktop') { throw 'launcher.json still lists yuve-desktop' }
+          Write-Host 'uninstall removed Yuve Desktop, its shortcut and its launcher record'
+
+      - name: E2E install and uninstall Yuve Harness
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'release\Yuve-Setup.exe'
+          $work = Join-Path $env:RUNNER_TEMP 'e2e'
+          $env:YUVE_LAUNCHER_DATA = Join-Path $work 'data'
+          $dir = Join-Path $work 'Yuve'
+          $log = Join-Path $work 'setup-harness.log'
+          function Invoke-Setup([string[]]$SetupArgs) {
+            Remove-Item -LiteralPath $log -Force -ErrorAction SilentlyContinue
+            $env:YUVE_SETUP_LOG = $log
+            $p = Start-Process -FilePath $exe -ArgumentList $SetupArgs -Wait -PassThru
+            Remove-Item Env:YUVE_SETUP_LOG -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $log) { Get-Content -LiteralPath $log | ForEach-Object { Write-Host "  $_" } }
+            return $p.ExitCode
+          }
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $code = Invoke-Setup @('--install', 'yuve-harness', '--dir', $dir, '--silent')
+          $sw.Stop()
+          Write-Host ("harness install exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
+          if ($code -ne 0) { throw "harness install exited with $code" }
+          $yuve = Join-Path $dir 'harness\bin\yuve.cmd'
+          if (-not (Test-Path -LiteralPath $yuve)) { throw "yuve.cmd missing at $yuve" }
+          & $yuve --version
+          if ($LASTEXITCODE -ne 0) { throw "yuve --version exited with $LASTEXITCODE" }
+          $code = Invoke-Setup @('--uninstall', 'yuve-harness', '--silent')
+          if ($code -ne 0) { throw "harness uninstall exited with $code" }
+          if (Test-Path -LiteralPath (Join-Path $dir 'harness')) { throw 'harness directory still exists after uninstall' }
+          Write-Host 'harness uninstall removed the harness directory'
+
+      - name: Stage release files
+        id: sums
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          cp catalog/catalog.json "$out/catalog.json"
+          setup=$(sha256sum "$out/Yuve-Setup.exe" | cut -d' ' -f1)
+          size=$(stat -c %s "$out/Yuve-Setup.exe")
+          jq -n --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
+            --arg catalog "$(sha256sum "$out/catalog.json" | cut -d' ' -f1)" \
+            '{name:"Yuve Setup", version:"1.0.0", commit:$commit, file:"Yuve-Setup.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
+          (cd "$out" && sha256sum Yuve-Setup.exe catalog.json manifest.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+          echo "setup_sha256=$setup" >> "$GITHUB_OUTPUT"
+          cat "$out/manifest.json"
+
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: yuve-installer-release
+          path: ${{ runner.temp }}/release/
+          compression-level: 0
+          retention-days: 3
+          if-no-files-found: error
+
+  screenshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Render the launcher UI at 620x440 @2x
+        run: |
+          set -euo pipefail
+          python3 -m pip install --quiet playwright==1.49.*
+          python3 -m playwright install --with-deps chromium >/dev/null
+          mkdir -p shots
+          python3 - <<'PY'
+          from playwright.sync_api import sync_playwright
+          import pathlib
+          src = pathlib.Path("frontend/dist/index.html").resolve().as_uri()
+          with sync_playwright() as p:
+              b = p.chromium.launch()
+              pg = b.new_page(viewport={"width": 620, "height": 440}, device_scale_factor=2)
+              pg.goto(src)
+              pg.evaluate("document.fonts.ready")
+              pg.wait_for_timeout(400)
+              pg.screenshot(path="shots/launcher-ui.png")
+              b.close()
+          PY
+          python3 -c "import struct;d=open('shots/launcher-ui.png','rb').read(24);print(struct.unpack('>II', d[16:24]))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: launcher-ui
+          path: shots/
+          if-no-files-found: error
+
+  deploy:
+    needs: [test, windows, screenshot]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: yuve-installer-release
+          path: ${{ runner.temp }}/release
+      - name: Configure SSH
+        env:
+          EDGE_HOST: ${{ secrets.EDGE_HOST }}
+          EDGE_USER: ${{ secrets.EDGE_USER }}
+          EDGE_SSH_KEY: ${{ secrets.EDGE_SSH_KEY }}
+          EDGE_KNOWN_HOSTS: ${{ secrets.EDGE_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          umask 077
+          mkdir -p ~/.ssh
+          printf '%s\n' "$EDGE_SSH_KEY" > ~/.ssh/edge_key
+          printf '%s\n' "$EDGE_KNOWN_HOSTS" > ~/.ssh/edge_known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host edge
+            HostName $EDGE_HOST
+            User $EDGE_USER
+            IdentityFile ~/.ssh/edge_key
+            IdentitiesOnly yes
+            UserKnownHostsFile ~/.ssh/edge_known_hosts
+            StrictHostKeyChecking yes
+            BatchMode yes
+            ConnectTimeout 20
+            ServerAliveInterval 15
+          EOF
+      - name: Upload and activate release
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/edge-release.sh" <<'REMOTE'
+          #!/bin/bash
+          # Atomic release of the Yuve installer files. Runs on yuve-nl-edge as deploy-installer.
+          #   edge-release.sh prepare  NAME
+          #   edge-release.sh activate NAME
+          #   edge-release.sh rollback NAME
+          #   edge-release.sh finish   NAME KEEP
+          set -euo pipefail
+          umask 022
+          cmd=$1 name=$2
+          base=/var/www/yuve-installer
+          [[ "$name" =~ ^[0-9a-f]{40}(-r[0-9]+)?$ ]] || { echo "bad release name" >&2; exit 2; }
+          rel=$base/releases
+          mkdir -p "$HOME/.edge-release"
+          state=$HOME/.edge-release/$name
+          incoming=$rel/.incoming-$name
+          flip() { ln -sfn "$2" "$1.tmp"; mv -Tf "$1.tmp" "$1"; }
+          exec 8>"$HOME/.edge-release/lock"
+          flock -w 300 8
+          case "$cmd" in
+            prepare)
+              find "$rel" -maxdepth 1 -name '.incoming-*' -mmin +120 -exec rm -rf {} +
+              rm -rf "$incoming"
+              mkdir -p "$incoming"
+              ;;
+            activate)
+              [ -d "$incoming" ] || { echo "nothing staged" >&2; exit 1; }
+              find "$incoming" -type d -exec chmod 755 {} +
+              find "$incoming" -type f -exec chmod 644 {} +
+              (cd "$incoming" && sha256sum -c SHA256SUMS)
+              [ ! -e "$rel/$name" ] || { echo "release $name already exists" >&2; exit 1; }
+              mv -T "$incoming" "$rel/$name"
+              touch "$rel/$name"
+              rm -rf "$state"; mkdir -p "$state"
+              if [ -L "$base/latest" ]; then readlink "$base/latest" > "$state/link"; fi
+              flip "$base/latest" "releases/$name"
+              for entry in "$rel/$name"/*; do
+                e=$(basename "$entry")
+                case "$e" in releases|latest) echo "reserved name $e" >&2; exit 1 ;; esac
+                ln -sfn "latest/$e" "$base/$e"
+              done
+              echo "latest -> $name"
+              ;;
+            rollback)
+              if [ -d "$state" ]; then
+                if [ -f "$state/link" ]; then flip "$base/latest" "$(cat "$state/link")"; else rm -f "$base/latest"; fi
+                rm -rf "$state" "$rel/$name"
+                echo "rolled back $name"
+              fi
+              rm -rf "$incoming"
+              ;;
+            finish)
+              keep=$3
+              current=$(basename "$(readlink "$base/latest")")
+              n=0
+              while read -r dir; do
+                d=$(basename "$dir")
+                n=$((n + 1))
+                if [ "$n" -gt "$keep" ] && [ "$d" != "$current" ]; then
+                  echo "pruning $d"
+                  rm -rf "$rel/$d"
+                fi
+              done < <(find "$rel" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%T@ %p\n' | sort -rn | cut -d' ' -f2-)
+              ;;
+            *) echo "unknown command" >&2; exit 2 ;;
+          esac
+          REMOTE
+          remote() { ssh edge bash -s -- "$@" < "$RUNNER_TEMP/edge-release.sh"; }
+          NAME=$GITHUB_SHA
+          if ssh edge "test -e /var/www/yuve-installer/releases/$NAME"; then NAME="$GITHUB_SHA-r$GITHUB_RUN_ID$GITHUB_RUN_ATTEMPT"; fi
+          echo "RELEASE_NAME=$NAME" >> "$GITHUB_ENV"
+          remote prepare "$NAME"
+          rsync -rt --no-perms --no-owner --no-group "$RUNNER_TEMP/release/" "edge:/var/www/yuve-installer/releases/.incoming-$NAME/"
+          remote activate "$NAME"
+
+      - name: Verify live site
+        env:
+          EXPECT_SHA: ${{ needs.windows.outputs.setup_sha256 }}
+        run: |
+          set -euo pipefail
+          for p in /installer/Yuve-Setup.exe /installer/catalog.json /installer/manifest.json /installer/SHA256SUMS /edge-health /install.sh; do
+            code=""
+            for _ in 1 2 3 4 5 6; do
+              code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "https://yuve.dev$p" || true)
+              [ "$code" = 200 ] && break
+              sleep 5
+            done
+            echo "$code $p"
+            [ "$code" = 200 ]
+          done
+          curl -fsS --max-time 60 -o "$RUNNER_TEMP/live.exe" https://yuve.dev/installer/Yuve-Setup.exe
+          test "$(head -c 2 "$RUNNER_TEMP/live.exe")" = "MZ"
+          test "$(sha256sum "$RUNNER_TEMP/live.exe" | cut -d' ' -f1)" = "$EXPECT_SHA"
+          curl -fsS --max-time 20 https://yuve.dev/installer/catalog.json | jq -e '.schema == 1' >/dev/null
+          curl -fsS --max-time 20 https://yuve.dev/installer/catalog.json | cmp - "$RUNNER_TEMP/release/catalog.json"
+
+      - name: Roll back on failure
+        if: (failure() || cancelled()) && env.RELEASE_NAME != ''
+        run: ssh edge bash -s -- rollback "$RELEASE_NAME" < "$RUNNER_TEMP/edge-release.sh"
+
+      - name: Prune old releases
+        run: ssh edge bash -s -- finish "$RELEASE_NAME" 5 < "$RUNNER_TEMP/edge-release.sh"
+
+      - name: Remove SSH credentials
+        if: always()
+        run: rm -f ~/.ssh/edge_key ~/.ssh/edge_known_hosts ~/.ssh/config

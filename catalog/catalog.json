@@ -1,0 +1,25 @@
+{
+  "schema": 1,
+  "products": [
+    {
+      "id": "yuve-harness",
+      "name": "Yuve Harness",
+      "description": "CLI & AI agent runtime",
+      "kind": "harness",
+      "manifest": "https://yuve.dev/releases/latest/manifest.json",
+      "installer": "https://yuve.dev/install.ps1",
+      "installSubdir": "harness",
+      "executable": "bin/yuve.cmd"
+    },
+    {
+      "id": "yuve-desktop",
+      "name": "Yuve Desktop",
+      "description": "Cross-platform Yuve chat client",
+      "kind": "desktop",
+      "manifest": "https://yuve.dev/download/windows/latest.json",
+      "download": "https://yuve.dev/download/windows/Yuve-Windows.zip",
+      "installSubdir": "desktop",
+      "executable": "Yuve.exe"
+    }
+  ]
+}

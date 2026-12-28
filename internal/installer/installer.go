@@ -1,0 +1,443 @@
+// Package installer performs deterministic install, update, launch and uninstall
+// operations for the products listed in the Yuve catalog.
+package installer
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/YuveAI/yuve-installer/internal/catalog"
+	"github.com/YuveAI/yuve-installer/internal/config"
+)
+
+// Stage names shown to the user.
+const (
+	StageDownloading = "Downloading"
+	StageChecking    = "Checking files"
+	StageInstalling  = "Installing"
+	StageSettingUp   = "Setting up"
+	StageRemoving    = "Removing"
+)
+
+// Progress is emitted while an operation runs.
+type Progress struct {
+	ID      string `json:"id"`
+	Stage   string `json:"stage"`
+	Percent int    `json:"percent"`
+	Done    bool   `json:"done"`
+	Error   string `json:"error"`
+}
+
+// Emit receives progress updates.
+type Emit func(Progress)
+
+// Manager runs product operations.
+type Manager struct {
+	Store  *config.Store
+	Client *http.Client
+
+	mu   sync.Mutex
+	busy map[string]bool
+}
+
+// New creates a manager.
+func New(store *config.Store) *Manager {
+	return &Manager{
+		Store:  store,
+		Client: &http.Client{Timeout: 30 * time.Minute},
+		busy:   map[string]bool{},
+	}
+}
+
+// ProductState is the UI view of one product.
+type ProductState struct {
+	catalog.Product
+	Installed        bool   `json:"installed"`
+	InstalledVersion string `json:"installedVersion"`
+	LatestVersion    string `json:"latestVersion"`
+	UpdateAvailable  bool   `json:"updateAvailable"`
+	Path             string `json:"path"`
+}
+
+func (m *Manager) lock(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.busy[id] {
+		return errors.New("another operation is already running for this product")
+	}
+	m.busy[id] = true
+	return nil
+}
+
+func (m *Manager) unlock(id string) {
+	m.mu.Lock()
+	delete(m.busy, id)
+	m.mu.Unlock()
+}
+
+func productDir(cfg *config.Config, p catalog.Product) string {
+	return filepath.Join(cfg.InstallDir, filepath.FromSlash(p.InstallSubdir))
+}
+
+func exePath(dir string, p catalog.Product) string {
+	return filepath.Join(dir, filepath.FromSlash(p.Executable))
+}
+
+// States returns the catalog products annotated with their install state.
+func (m *Manager) States(ctx context.Context, cat *catalog.Catalog) ([]ProductState, error) {
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ProductState, 0, len(cat.Products))
+	for _, p := range cat.Products {
+		st := ProductState{Product: p}
+		dir := productDir(cfg, p)
+		rec, tracked := cfg.Products[p.ID]
+		if tracked && exists(exePath(dir, p)) {
+			st.Installed = true
+			st.InstalledVersion = rec.Version
+			st.Path = dir
+		}
+		if latest, err := m.latestVersion(ctx, p); err == nil {
+			st.LatestVersion = latest
+			if st.Installed && latest != "" && rec.Version != "" && latest != rec.Version {
+				st.UpdateAvailable = true
+			}
+		}
+		out = append(out, st)
+	}
+	return out, nil
+}
+
+type harnessManifest struct {
+	Version string `json:"version"`
+}
+
+type desktopManifest struct {
+	Version     string `json:"version"`
+	VersionFull string `json:"version_full"`
+	URL         string `json:"url"`
+	SHA256      string `json:"sha256"`
+	Size        int64  `json:"size"`
+}
+
+func (m *Manager) getJSON(ctx context.Context, url string, v any) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Yuve-Setup")
+	req.Header.Set("Cache-Control", "no-cache")
+	resp, err := m.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("%s returned HTTP %d", url, resp.StatusCode)
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(v)
+}
+
+func (m *Manager) latestVersion(ctx context.Context, p catalog.Product) (string, error) {
+	if p.Manifest == "" {
+		return "", errors.New("no manifest")
+	}
+	switch p.Kind {
+	case "harness":
+		var hm harnessManifest
+		if err := m.getJSON(ctx, p.Manifest, &hm); err != nil {
+			return "", err
+		}
+		return hm.Version, nil
+	default:
+		var dm desktopManifest
+		if err := m.getJSON(ctx, p.Manifest, &dm); err != nil {
+			return "", err
+		}
+		if dm.VersionFull != "" {
+			return dm.VersionFull, nil
+		}
+		return dm.Version, nil
+	}
+}
+
+func emit(e Emit, id, stage string, pct int) {
+	if e != nil {
+		e(Progress{ID: id, Stage: stage, Percent: pct})
+	}
+}
+
+func finish(e Emit, id string, err error) error {
+	if e != nil {
+		p := Progress{ID: id, Stage: "Done", Percent: 100, Done: true}
+		if err != nil {
+			p.Error = err.Error()
+			p.Stage = "Failed"
+		}
+		e(p)
+	}
+	return err
+}
+
+// Install installs or reinstalls a product into the configured install directory.
+func (m *Manager) Install(ctx context.Context, p catalog.Product, e Emit) error {
+	if err := m.lock(p.ID); err != nil {
+		return finish(e, p.ID, err)
+	}
+	defer m.unlock(p.ID)
+	var err error
+	switch p.Kind {
+	case "desktop":
+		err = m.installDesktop(ctx, p, e)
+	case "harness":
+		err = m.installHarness(ctx, p, e)
+	default:
+		err = fmt.Errorf("unsupported product kind %q", p.Kind)
+	}
+	return finish(e, p.ID, err)
+}
+
+// Update reinstalls the latest version of a product.
+func (m *Manager) Update(ctx context.Context, p catalog.Product, e Emit) error {
+	return m.Install(ctx, p, e)
+}
+
+func (m *Manager) installDesktop(ctx context.Context, p catalog.Product, e Emit) error {
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	emit(e, p.ID, StageDownloading, 2)
+	var dm desktopManifest
+	if err := m.getJSON(ctx, p.Manifest, &dm); err != nil {
+		return fmt.Errorf("could not read the release information: %w", err)
+	}
+	if len(strings.TrimSpace(dm.SHA256)) != 64 {
+		return errors.New("the release information has no SHA-256 checksum")
+	}
+	url := p.Download
+	if url == "" {
+		url = dm.URL
+	}
+	if !strings.HasPrefix(url, "https://") {
+		return errors.New("the download URL must use https")
+	}
+	if err := os.MkdirAll(cfg.InstallDir, 0o755); err != nil {
+		return fmt.Errorf("cannot create the install folder: %w", err)
+	}
+	work, err := os.MkdirTemp(cfg.InstallDir, ".yuve-download-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(work)
+
+	zipPath := filepath.Join(work, "package.zip")
+	if err := m.download(ctx, url, zipPath, dm.Size, func(pct int) {
+		emit(e, p.ID, StageDownloading, 3+pct*67/100)
+	}); err != nil {
+		return fmt.Errorf("download failed: %w", err)
+	}
+
+	emit(e, p.ID, StageChecking, 72)
+	if err := VerifySHA256(zipPath, dm.SHA256); err != nil {
+		return err
+	}
+
+	emit(e, p.ID, StageInstalling, 80)
+	staged := filepath.Join(work, "unpacked")
+	if err := ExtractZip(zipPath, staged); err != nil {
+		return fmt.Errorf("could not unpack the download: %w", err)
+	}
+	root, err := findExecutableRoot(staged, p.Executable)
+	if err != nil {
+		return err
+	}
+	dest := productDir(cfg, p)
+	if err := SwapDir(root, dest); err != nil {
+		return err
+	}
+
+	emit(e, p.ID, StageSettingUp, 92)
+	exe := exePath(dest, p)
+	if err := createShortcut(p.Name, exe, dest); err != nil {
+		return fmt.Errorf("could not create the Start Menu shortcut: %w", err)
+	}
+	version := dm.VersionFull
+	if version == "" {
+		version = dm.Version
+	}
+	_, err = m.Store.Update(func(c *config.Config) error {
+		c.Products[p.ID] = config.Installed{Version: version, Path: dest, SHA256: strings.ToLower(dm.SHA256)}
+		return nil
+	})
+	emit(e, p.ID, StageSettingUp, 98)
+	return err
+}
+
+func findExecutableRoot(dir, exe string) (string, error) {
+	rel := filepath.FromSlash(exe)
+	if exists(filepath.Join(dir, rel)) {
+		return dir, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	for _, en := range entries {
+		if en.IsDir() && exists(filepath.Join(dir, en.Name(), rel)) {
+			return filepath.Join(dir, en.Name()), nil
+		}
+	}
+	return "", fmt.Errorf("the download does not contain %s", exe)
+}
+
+func (m *Manager) download(ctx context.Context, url, dest string, size int64, progress func(int)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("User-Agent", "Yuve-Setup")
+	resp, err := m.Client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	if resp.ContentLength > 0 {
+		size = resp.ContentLength
+	}
+	f, err := os.Create(dest)
+	if err != nil {
+		return err
+	}
+	var done int64
+	buf := make([]byte, 256<<10)
+	last := -1
+	for {
+		n, rerr := resp.Body.Read(buf)
+		if n > 0 {
+			if _, werr := f.Write(buf[:n]); werr != nil {
+				f.Close()
+				return werr
+			}
+			done += int64(n)
+			if size > 0 && progress != nil {
+				pct := int(done * 100 / size)
+				if pct > 100 {
+					pct = 100
+				}
+				if pct != last {
+					last = pct
+					progress(pct)
+				}
+			}
+		}
+		if rerr == io.EOF {
+			break
+		}
+		if rerr != nil {
+			f.Close()
+			return rerr
+		}
+	}
+	return f.Close()
+}
+
+// Launch starts an installed product.
+func (m *Manager) Launch(p catalog.Product) error {
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	dir := productDir(cfg, p)
+	exe := exePath(dir, p)
+	if _, ok := cfg.Products[p.ID]; !ok || !exists(exe) {
+		return fmt.Errorf("%s is not installed", p.Name)
+	}
+	return launch(p, dir, exe)
+}
+
+// Uninstall removes a product installed by the launcher.
+func (m *Manager) Uninstall(ctx context.Context, p catalog.Product, e Emit) error {
+	if err := m.lock(p.ID); err != nil {
+		return finish(e, p.ID, err)
+	}
+	defer m.unlock(p.ID)
+	err := m.uninstall(ctx, p, e)
+	return finish(e, p.ID, err)
+}
+
+func (m *Manager) uninstall(ctx context.Context, p catalog.Product, e Emit) error {
+	cfg, err := m.Store.Load()
+	if err != nil {
+		return err
+	}
+	dir := productDir(cfg, p)
+	emit(e, p.ID, StageRemoving, 10)
+	stopProcesses(dir)
+	switch p.Kind {
+	case "desktop":
+		removeShortcut(p.Name)
+	case "harness":
+		removeFromUserPath(filepath.Join(dir, "bin"))
+	}
+	emit(e, p.ID, StageRemoving, 40)
+	if err := removeAllRetry(dir); err != nil {
+		return fmt.Errorf("could not remove %s: %w", dir, err)
+	}
+	emit(e, p.ID, StageRemoving, 90)
+	_, err = m.Store.Update(func(c *config.Config) error {
+		delete(c.Products, p.ID)
+		return nil
+	})
+	return err
+}
+
+func removeAllRetry(dir string) error {
+	var err error
+	for i := 0; i < 20; i++ {
+		if err = os.RemoveAll(dir); err == nil && !exists(dir) {
+			return nil
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	if err == nil {
+		err = errors.New("files are still in use")
+	}
+	return err
+}
+
+// SetInstallDir stores a new install directory.
+func (m *Manager) SetInstallDir(dir string) (string, error) {
+	dir = strings.TrimSpace(dir)
+	if dir == "" || !filepath.IsAbs(dir) {
+		return "", errors.New("choose an absolute folder path")
+	}
+	dir = filepath.Clean(dir)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("cannot use this folder: %w", err)
+	}
+	cfg, err := m.Store.Update(func(c *config.Config) error {
+		c.InstallDir = dir
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return cfg.InstallDir, nil
+}
