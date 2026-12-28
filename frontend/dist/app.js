@@ -18,6 +18,11 @@
   var DEFAULT_ICON =
     '<svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="5.5" stroke-linecap="round"/></svg>';
 
+  function displayVersion(v) {
+    // Display only: hide the Flutter build suffix (+N). Update checks compare the raw full versions.
+    return String(v == null ? "" : v).replace(/\+.*$/, "");
+  }
+
   function backend() {
     return window.go && window.go.main && window.go.main.App ? window.go.main.App : null;
   }
@@ -50,9 +55,9 @@
       var busy = op && !op.error;
       var badges = "";
       if (p.installed) {
-        badges += '<span class="badge installed">Installed' + (p.installedVersion ? " " + esc(p.installedVersion) : "") + "</span>";
+        badges += '<span class="badge installed">Installed' + (p.installedVersion ? " " + esc(displayVersion(p.installedVersion)) : "") + "</span>";
       } else if (p.latestVersion) {
-        badges += '<span class="badge">' + esc(p.latestVersion) + "</span>";
+        badges += '<span class="badge">' + esc(displayVersion(p.latestVersion)) + "</span>";
       }
 
       var status = "";
