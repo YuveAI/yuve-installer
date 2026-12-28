@@ -30,12 +30,16 @@ export function OpenAccount() {
   return window['go']['main']['App']['OpenAccount']();
 }
 
+export function ReopenSignIn() {
+  return window['go']['main']['App']['ReopenSignIn']();
+}
+
 export function SignOut() {
   return window['go']['main']['App']['SignOut']();
 }
 
-export function StartDeviceAuth() {
-  return window['go']['main']['App']['StartDeviceAuth']();
+export function StartSignIn(arg1) {
+  return window['go']['main']['App']['StartSignIn'](arg1);
 }
 
 export function Uninstall(arg1) {

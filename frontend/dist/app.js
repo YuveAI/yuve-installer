@@ -165,31 +165,62 @@
   }
 
   var accountEl = document.getElementById("account");
+  var appEl = document.getElementById("app");
+  var gateEl = document.getElementById("gate");
+  var startPane = document.getElementById("pane-start");
+  var waitPane = document.getElementById("pane-wait");
+  var codeEl = document.getElementById("device-code");
   var auth = { status: "guest" };
 
   function renderAuth() {
-    if (auth.status === "waiting") {
-      accountEl.innerHTML = '<div class="waiting" role="status"><span class="spinner"></span><span>Waiting…</span>' +
-        (auth.userCode ? '<span class="waiting-code" title="Confirm this code in your browser">' + esc(auth.userCode) + "</span>" : "") +
-        '<button type="button" class="btn btn-ghost" data-auth="cancel">Cancel</button></div>';
-    } else if (auth.status === "signed_in") {
-      var label = auth.email || auth.name || "Yuve";
-      var initial = Array.from(String(label).trim())[0] || "Y";
-      accountEl.innerHTML = '<button type="button" class="chip" data-auth="menu" aria-haspopup="menu" aria-expanded="false" title="' + esc(label) + '">' +
-        '<span class="avatar" aria-hidden="true">' + esc(initial) + '</span><span class="chip-label">' + esc(label) + "</span>" +
-        '<svg class="chip-caret" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 3.8 5 6.8l3-3" stroke="#8FA0A3" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
-        '<div class="menu" role="menu" hidden><button type="button" role="menuitem" data-auth="account">Account</button>' +
-        '<button type="button" role="menuitem" class="danger" data-auth="signout">Sign out</button></div>';
-    } else {
-      accountEl.innerHTML = '<button type="button" class="btn btn-signin" data-auth="signin">Sign in</button>';
+    if (auth.status !== "signed_in") {
+      accountEl.innerHTML = "";
+      return;
     }
+    var label = auth.email || auth.name || "Yuve";
+    var initial = Array.from(String(label).trim())[0] || "Y";
+    accountEl.innerHTML = '<button type="button" class="chip" data-auth="menu" aria-haspopup="menu" aria-expanded="false" title="' + esc(label) + '">' +
+      '<span class="avatar" aria-hidden="true">' + esc(initial) + '</span><span class="chip-label">' + esc(label) + "</span>" +
+      '<svg class="chip-caret" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 3.8 5 6.8l3-3" stroke="#8FA0A3" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+      '<div class="menu" role="menu" hidden><button type="button" role="menuitem" data-auth="account">Account</button>' +
+      '<button type="button" role="menuitem" class="danger" data-auth="signout">Sign out</button></div>';
+  }
+
+  function renderGate() {
+    var locked = auth.status !== "signed_in";
+    var waiting = auth.status === "waiting";
+    document.body.classList.toggle("locked", locked);
+    appEl.inert = locked;
+    gateEl.inert = !locked;
+    gateEl.setAttribute("aria-hidden", locked ? "false" : "true");
+    if (waiting) codeEl.textContent = auth.userCode || "····-····";
+    startPane.classList.toggle("active", !waiting);
+    waitPane.classList.toggle("active", waiting);
+    startPane.inert = waiting;
+    waitPane.inert = !waiting;
   }
 
   function setAuth(next) {
     if (!next) return;
     auth = next;
     renderAuth();
+    renderGate();
     if (next.error) toast(next.error);
+  }
+
+  function revealAuth(next) {
+    var body = document.body;
+    if (next && next.status === "signed_in") {
+      body.classList.add("instant");
+      setAuth(next);
+      body.classList.remove("booting");
+      void body.offsetWidth;
+      body.classList.remove("instant");
+      return;
+    }
+    setAuth(next || { status: "guest" });
+    void body.offsetWidth;
+    body.classList.remove("booting");
   }
 
   function toggleMenu(open) {
@@ -199,6 +230,28 @@
     menu.hidden = !open;
     chip.setAttribute("aria-expanded", open ? "true" : "false");
   }
+
+  function fail(err) { toast(String(err)); }
+
+  gateEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-gate]");
+    if (!btn) return;
+    var action = btn.getAttribute("data-gate");
+    var b = backend();
+    if (action === "register" || action === "login") {
+      setAuth({ status: "waiting" });
+      if (!b) return;
+      b.StartSignIn(action).then(function (s) {
+        // Events may already have moved past this answer.
+        if (auth.status === "waiting") setAuth(s);
+      }).catch(function (err) { setAuth({ status: "guest" }); fail(err); });
+    } else if (action === "reopen") {
+      if (b) b.ReopenSignIn().catch(fail);
+    } else if (action === "cancel") {
+      setAuth({ status: "guest" });
+      if (b) b.CancelDeviceAuth().then(setAuth).catch(fail);
+    }
+  });
 
   accountEl.addEventListener("click", function (ev) {
     var btn = ev.target.closest("[data-auth]");
@@ -211,19 +264,10 @@
     toggleMenu(false);
     var b = backend();
     if (!b) return;
-    var fail = function (err) { toast(String(err)); };
-    if (action === "signin") {
-      setAuth({ status: "waiting" });
-      b.StartDeviceAuth().then(function (s) {
-        // Events may already have moved past this answer.
-        if (auth.status === "waiting") setAuth(s);
-      }).catch(function (err) { setAuth({ status: "guest" }); fail(err); });
-    } else if (action === "cancel") {
-      b.CancelDeviceAuth().then(setAuth).catch(fail);
-    } else if (action === "account") {
+    if (action === "account") {
       b.OpenAccount().catch(fail);
     } else if (action === "signout") {
-      b.SignOut().then(function (s) { auth = s; renderAuth(); }).catch(fail);
+      b.SignOut().then(function (s) { auth = s; renderAuth(); renderGate(); }).catch(fail);
     }
   });
 
@@ -240,8 +284,7 @@
       window.runtime.EventsOn("auth:changed", setAuth);
     }
     if (backend()) {
-      renderAuth();
-      backend().GetAuth().then(setAuth).catch(function () {});
+      backend().GetAuth().then(revealAuth).catch(function () { revealAuth({ status: "guest" }); });
       refresh();
     } else {
       // Preview outside the launcher (used for visual checks).
@@ -253,7 +296,7 @@
         ]
       };
       render();
-      setAuth(window.__YUVE_PREVIEW_AUTH__ || { status: "guest" });
+      revealAuth(window.__YUVE_PREVIEW_AUTH__ || { status: "guest" });
     }
   }
 

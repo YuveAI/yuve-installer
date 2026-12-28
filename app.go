@@ -126,6 +126,9 @@ func (a *App) emit(p installer.Progress) {
 }
 
 func (a *App) run(id string, op func(context.Context, catalog.Product, installer.Emit) error) error {
+	if err := a.requireAccount(); err != nil {
+		return err
+	}
 	p, err := a.product(id)
 	if err != nil {
 		a.emit(installer.Progress{ID: id, Done: true, Error: err.Error(), Stage: "Failed"})
@@ -148,6 +151,9 @@ func (a *App) Uninstall(id string) error { return a.run(id, a.manager.Uninstall)
 
 // Launch starts an installed product.
 func (a *App) Launch(id string) error {
+	if err := a.requireAccount(); err != nil {
+		return err
+	}
 	p, err := a.product(id)
 	if err != nil {
 		return err
@@ -157,6 +163,9 @@ func (a *App) Launch(id string) error {
 
 // ChooseInstallDir opens the native folder picker and stores the chosen folder.
 func (a *App) ChooseInstallDir() (string, error) {
+	if err := a.requireAccount(); err != nil {
+		return "", err
+	}
 	cfg, err := a.store.Load()
 	if err != nil {
 		return "", err

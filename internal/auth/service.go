@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -28,6 +29,7 @@ type Service struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc
 	code   string
+	link   string
 	gen    int
 }
 
@@ -55,8 +57,34 @@ func (s *Service) stateLocked() State {
 	return State{Status: "signed_in", UserID: c.UserID, Email: c.Email, Name: c.Name}
 }
 
+// BrowserURL adds the sign-in mode to the verification address.
+func BrowserURL(verification, mode string) string {
+	if mode != "register" {
+		mode = "login"
+	}
+	sep := "&"
+	if !strings.Contains(verification, "?") {
+		sep = "?"
+	}
+	return verification + sep + "mode=" + mode
+}
+
 // StartDeviceAuth starts a browser sign-in and returns once the browser is opened.
-func (s *Service) StartDeviceAuth() (State, error) {
+func (s *Service) StartDeviceAuth() (State, error) { return s.StartSignIn("login") }
+
+// ReopenBrowser opens the pending sign-in page again.
+func (s *Service) ReopenBrowser() {
+	s.mu.Lock()
+	link := s.link
+	pending := s.cancel != nil
+	s.mu.Unlock()
+	if pending && link != "" && s.OpenBrowser != nil {
+		s.OpenBrowser(link)
+	}
+}
+
+// StartSignIn starts a browser sign-in in "register" or "login" mode and returns once the browser is opened.
+func (s *Service) StartSignIn(mode string) (State, error) {
 	s.mu.Lock()
 	if s.cancel != nil {
 		st := s.stateLocked()
@@ -66,7 +94,7 @@ func (s *Service) StartDeviceAuth() (State, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.gen++
 	gen := s.gen
-	s.cancel, s.code = cancel, ""
+	s.cancel, s.code, s.link = cancel, "", ""
 	st := s.stateLocked()
 	s.mu.Unlock()
 	s.emit(st)
@@ -90,11 +118,13 @@ func (s *Service) StartDeviceAuth() (State, error) {
 		return st, nil
 	}
 	s.code = d.UserCode
+	link := BrowserURL(d.VerificationURIComplete, mode)
+	s.link = link
 	st = s.stateLocked()
 	s.mu.Unlock()
 	s.emit(st)
 	if s.OpenBrowser != nil {
-		s.OpenBrowser(d.VerificationURIComplete)
+		s.OpenBrowser(link)
 	}
 	go func() {
 		creds, err := s.Client.Poll(ctx, d)

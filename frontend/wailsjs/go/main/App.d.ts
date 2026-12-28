@@ -17,9 +17,11 @@ export function Launch(arg1:string):Promise<void>;
 
 export function OpenAccount():Promise<void>;
 
+export function ReopenSignIn():Promise<void>;
+
 export function SignOut():Promise<auth.State>;
 
-export function StartDeviceAuth():Promise<auth.State>;
+export function StartSignIn(arg1:string):Promise<auth.State>;
 
 export function Uninstall(arg1:string):Promise<void>;
 

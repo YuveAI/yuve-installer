@@ -6,8 +6,8 @@
   <title>Yuve Launcher</title>
   <link rel="stylesheet" href="style.css" />
 </head>
-<body>
-  <div class="app">
+<body class="locked booting">
+  <div class="app" id="app" inert>
     <header class="header">
       <div class="brand">
         <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="5.5" stroke-linecap="round"/></svg>
@@ -24,8 +24,35 @@
     </div>
 
     <main class="products" id="products" aria-live="polite"></main>
-    <div class="toast" id="toast" hidden></div>
   </div>
+
+  <div class="gate" id="gate">
+    <div class="gate-scrim"></div>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+      <div class="modal-brand" id="gate-title">
+        <svg class="mark" viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M17 18C26 18 32 24 32 34C22 34 17 28 17 18Z" fill="#6ED2CB"/><path d="M47 18C38 18 32 24 32 34C42 34 47 28 47 18Z" fill="#8F3443"/><path d="M32 33V49" stroke="#6ED2CB" stroke-width="5.5" stroke-linecap="round"/></svg>
+        <span class="wordmark">Yuve</span>
+      </div>
+      <div class="panes">
+        <div class="pane active" id="pane-start">
+          <p class="modal-sub">Sign in to install and sync your Yuve tools</p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-signup" data-gate="register">Sign up</button>
+            <button type="button" class="btn btn-login" data-gate="login">Sign in</button>
+          </div>
+        </div>
+        <div class="pane" id="pane-wait" inert>
+          <div class="device-code" id="device-code">····-····</div>
+          <p class="modal-wait" role="status"><span class="spinner"></span>Waiting for browser confirmation…</p>
+          <div class="modal-actions row">
+            <button type="button" class="btn btn-link" data-gate="reopen">Open browser again</button>
+            <button type="button" class="btn btn-login" data-gate="cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div class="toast" id="toast" hidden></div>
   <script src="app.js"></script>
 </body>
 </html>

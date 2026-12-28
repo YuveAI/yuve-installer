@@ -152,7 +152,7 @@ func TestDeviceFlow(t *testing.T) {
 	if err != nil || st.Status != "waiting" || st.UserCode != "ABCD-EFGH" {
 		t.Fatalf("start: %+v %v", st, err)
 	}
-	if u := <-opened; u != f.URL+"/connect?code=ABCD-EFGH" {
+	if u := <-opened; u != f.URL+"/connect?code=ABCD-EFGH&mode=login" {
 		t.Fatalf("opened %s", u)
 	}
 	in := waitFor(t, events, func(s State) bool { return s.Status == "signed_in" })
@@ -173,6 +173,32 @@ func TestDeviceFlow(t *testing.T) {
 	}
 	if _, err := os.Stat(s.Store.Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("auth.json left after sign-out")
+	}
+}
+
+func TestStartSignInModes(t *testing.T) {
+	for mode, want := range map[string]string{"register": "register", "login": "login", "": "login", "other": "login"} {
+		f := newFake(t)
+		s, _, opened := newService(t, f)
+		if _, err := s.StartSignIn(mode); err != nil {
+			t.Fatal(err)
+		}
+		exp := f.URL + "/connect?code=ABCD-EFGH&mode=" + want
+		if u := <-opened; u != exp {
+			t.Fatalf("%q opened %s", mode, u)
+		}
+		s.ReopenBrowser()
+		if u := <-opened; u != exp {
+			t.Fatalf("reopened %s", u)
+		}
+		s.Cancel()
+		s.ReopenBrowser()
+		if len(opened) != 0 {
+			t.Fatal("reopened a cancelled sign-in")
+		}
+	}
+	if u := BrowserURL("https://yuve.dev/connect", "register"); u != "https://yuve.dev/connect?mode=register" {
+		t.Fatal(u)
 	}
 }
 

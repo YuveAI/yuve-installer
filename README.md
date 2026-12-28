@@ -36,7 +36,7 @@ The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/cat
 
 ## Sign-in
 
-Signing in is optional; every utility can be downloaded without an account. **Sign in** opens `https://yuve.dev/connect` in the browser. The resulting sign-in is stored in `%USERPROFILE%\.yuve\auth.json` with its credentials encrypted by Windows DPAPI, and Yuve Harness and Yuve Desktop pick it up from there. **Sign out** revokes it on the server and removes it from this computer.
+The launcher window requires a Yuve account. **Sign up** and **Sign in** open `https://yuve.dev/connect` in the browser. The resulting sign-in is stored in `%USERPROFILE%\.yuve\auth.json` with its credentials encrypted by Windows DPAPI, and Yuve Harness and Yuve Desktop pick it up from there. **Sign out** revokes it on the server and removes it from this computer.
 
 ## Command line
 
