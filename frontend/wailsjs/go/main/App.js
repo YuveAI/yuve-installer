@@ -49,3 +49,11 @@ export function Uninstall(arg1) {
 export function Update(arg1) {
   return window['go']['main']['App']['Update'](arg1);
 }
+
+export function VerifySession() {
+  return window['go']['main']['App']['VerifySession']();
+}
+
+export function VerifySessionIfStale() {
+  return window['go']['main']['App']['VerifySessionIfStale']();
+}

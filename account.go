@@ -41,3 +41,22 @@ func (a *App) SignOut() (auth.State, error) { return a.account.SignOut() }
 
 // OpenAccount opens the Yuve website.
 func (a *App) OpenAccount() { a.openBrowser(auth.DefaultServer) }
+
+// VerifySession checks the stored session with the server.
+func (a *App) VerifySession() auth.State { return a.account.VerifySession() }
+
+// VerifySessionIfStale rechecks a signed-in session that was last confirmed over ten minutes ago.
+func (a *App) VerifySessionIfStale() auth.State {
+	if st := a.account.State(); st.Status != "signed_in" && st.Status != "checking" {
+		return st
+	}
+	return a.account.VerifySessionIfStale()
+}
+
+func (a *App) requireFreshAccount() error {
+	if err := a.requireAccount(); err != nil {
+		return err
+	}
+	a.account.VerifySessionIfStale()
+	return a.requireAccount()
+}

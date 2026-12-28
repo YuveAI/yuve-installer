@@ -67,7 +67,10 @@ func newApp() (*App, error) {
 	return a, nil
 }
 
-func (a *App) startup(ctx context.Context) { a.ctx = ctx }
+func (a *App) startup(ctx context.Context) {
+	a.ctx = ctx
+	go a.account.VerifySessionIfStale()
+}
 
 func (a *App) catalog(ctx context.Context, refresh bool) (*catalog.Catalog, string, error) {
 	a.mu.Lock()
@@ -141,10 +144,20 @@ func (a *App) run(id string, op func(context.Context, catalog.Product, installer
 }
 
 // Install starts installing a product; progress arrives as install:progress events.
-func (a *App) Install(id string) error { return a.run(id, a.manager.Install) }
+func (a *App) Install(id string) error {
+	if err := a.requireFreshAccount(); err != nil {
+		return err
+	}
+	return a.run(id, a.manager.Install)
+}
 
 // Update installs the latest version of a product.
-func (a *App) Update(id string) error { return a.run(id, a.manager.Update) }
+func (a *App) Update(id string) error {
+	if err := a.requireFreshAccount(); err != nil {
+		return err
+	}
+	return a.run(id, a.manager.Update)
+}
 
 // Uninstall removes a product.
 func (a *App) Uninstall(id string) error { return a.run(id, a.manager.Uninstall) }

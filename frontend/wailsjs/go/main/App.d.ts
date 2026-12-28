@@ -26,3 +26,7 @@ export function StartSignIn(arg1:string):Promise<auth.State>;
 export function Uninstall(arg1:string):Promise<void>;
 
 export function Update(arg1:string):Promise<void>;
+
+export function VerifySession():Promise<auth.State>;
+
+export function VerifySessionIfStale():Promise<auth.State>;

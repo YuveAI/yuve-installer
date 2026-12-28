@@ -30,7 +30,10 @@ func NewClient(server, version string) *Client {
 	if server == "" {
 		server = DefaultServer
 	}
-	return &Client{Server: strings.TrimRight(server, "/"), HTTP: &http.Client{Timeout: 20 * time.Second}, Version: version, Unit: time.Second}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.MaxIdleConnsPerHost = 4
+	transport.IdleConnTimeout = 90 * time.Second
+	return &Client{Server: strings.TrimRight(server, "/"), HTTP: &http.Client{Timeout: 20 * time.Second, Transport: transport}, Version: version, Unit: time.Second}
 }
 
 // DeviceCode is a pending browser sign-in.
@@ -226,4 +229,45 @@ func (c *Client) Revoke(ctx context.Context, creds *Credentials) error {
 		return nil // already ended
 	}
 	return err
+}
+
+// Profile is the account the server confirmed for a session.
+type Profile struct {
+	Authenticated bool   `json:"authenticated"`
+	UID           string `json:"uid"`
+	UserID        string `json:"user_id"`
+	Email         string `json:"email"`
+	Name          string `json:"name"`
+}
+
+// Me asks the server whether a launcher session is still valid.
+func (c *Client) Me(ctx context.Context, sessionToken string) (*Profile, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.Server+"/api/v1/auth/me", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("User-Agent", "YuveLauncher/"+c.Version)
+	req.Header.Set("Authorization", "Bearer "+sessionToken)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if res.StatusCode != http.StatusOK {
+		return nil, &APIError{Status: res.StatusCode}
+	}
+	if err != nil {
+		return nil, err
+	}
+	var p Profile
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return nil, err
+	}
+	p.UserID = first(p.UserID, p.UID)
+	if !p.Authenticated || p.UserID == "" {
+		return nil, errors.New("the server did not confirm the session")
+	}
+	return &p, nil
 }

@@ -10,7 +10,7 @@ import (
 
 // State is what the UI shows about the account. It never carries secrets.
 type State struct {
-	Status   string `json:"status"` // guest, waiting, signed_in
+	Status   string `json:"status"` // guest, checking, offline, waiting, signed_in
 	UserID   string `json:"userId,omitempty"`
 	Email    string `json:"email,omitempty"`
 	Name     string `json:"name,omitempty"`
@@ -31,6 +31,14 @@ type Service struct {
 	code   string
 	link   string
 	gen    int
+
+	// Now overrides the clock in tests.
+	Now func() time.Time
+
+	verifyMu       sync.Mutex
+	verifiedToken  string
+	lastVerifiedAt time.Time
+	offline        bool
 }
 
 func (s *Service) emit(st State) {
@@ -53,6 +61,12 @@ func (s *Service) stateLocked() State {
 	c, err := s.Store.Read()
 	if err != nil || c.Server != s.Client.Server {
 		return State{Status: "guest"}
+	}
+	if s.verifiedToken == "" || s.verifiedToken != c.SessionToken {
+		if s.offline {
+			return State{Status: "offline"}
+		}
+		return State{Status: "checking"}
 	}
 	return State{Status: "signed_in", UserID: c.UserID, Email: c.Email, Name: c.Name}
 }
@@ -148,6 +162,9 @@ func (s *Service) finish(gen int, creds *Credentials, err error) {
 	if err == nil && creds != nil {
 		if err = s.Store.Write(creds); err != nil {
 			go s.revoke(creds)
+		} else {
+			// The server has just issued this session.
+			s.markVerified(creds.SessionToken)
 		}
 	}
 	st := s.stateLocked()
@@ -201,6 +218,11 @@ func (s *Service) SignOut() (State, error) {
 		revokeErr = s.revoke(creds)
 	}
 	err := s.Store.Delete()
+	if err == nil {
+		s.mu.Lock()
+		s.verifiedToken, s.lastVerifiedAt, s.offline = "", time.Time{}, false
+		s.mu.Unlock()
+	}
 	st := s.State()
 	if err == nil && revokeErr != nil {
 		st.Error = "Signed out on this computer, but Yuve could not be reached to end the session online."

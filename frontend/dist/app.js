@@ -112,7 +112,8 @@
     render();
     var call = kind === "install" ? b.Install(id) : kind === "update" ? b.Update(id) : b.Uninstall(id);
     call.catch(function (err) {
-      ops[id] = { error: String(err), kind: kind };
+      if (auth.status !== "signed_in") delete ops[id];
+      else ops[id] = { error: String(err), kind: kind };
       render();
     });
   }
@@ -167,8 +168,12 @@
   var accountEl = document.getElementById("account");
   var appEl = document.getElementById("app");
   var gateEl = document.getElementById("gate");
-  var startPane = document.getElementById("pane-start");
-  var waitPane = document.getElementById("pane-wait");
+  var panes = {
+    guest: document.getElementById("pane-start"),
+    waiting: document.getElementById("pane-wait"),
+    checking: document.getElementById("pane-check"),
+    offline: document.getElementById("pane-offline")
+  };
   var codeEl = document.getElementById("device-code");
   var auth = { status: "guest" };
 
@@ -194,10 +199,12 @@
     gateEl.inert = !locked;
     gateEl.setAttribute("aria-hidden", locked ? "false" : "true");
     if (waiting) codeEl.textContent = auth.userCode || "····-····";
-    startPane.classList.toggle("active", !waiting);
-    waitPane.classList.toggle("active", waiting);
-    startPane.inert = waiting;
-    waitPane.inert = !waiting;
+    if (!locked) return; // keep the current pane while the modal fades out
+    var active = panes[auth.status] || panes.guest;
+    Object.keys(panes).forEach(function (k) {
+      panes[k].classList.toggle("active", panes[k] === active);
+      panes[k].inert = panes[k] !== active;
+    });
   }
 
   function setAuth(next) {
@@ -245,6 +252,9 @@
         // Events may already have moved past this answer.
         if (auth.status === "waiting") setAuth(s);
       }).catch(function (err) { setAuth({ status: "guest" }); fail(err); });
+    } else if (action === "retry") {
+      setAuth({ status: "checking" });
+      if (b) b.VerifySession().then(setAuth).catch(function () { setAuth({ status: "offline" }); });
     } else if (action === "reopen") {
       if (b) b.ReopenSignIn().catch(fail);
     } else if (action === "cancel") {
@@ -278,13 +288,38 @@
     if (ev.key === "Escape") toggleMenu(false);
   });
 
+  function recheck() {
+    var b = backend();
+    if (!b || auth.status !== "signed_in" || document.visibilityState === "hidden") return;
+    b.VerifySessionIfStale().then(function (s) {
+      if (s && auth.status === "signed_in") setAuth(s);
+    }).catch(function () {});
+  }
+  window.addEventListener("focus", recheck);
+  document.addEventListener("visibilitychange", recheck);
+
+  var early = null;
+  function onAuth(s) {
+    if (document.body.classList.contains("booting")) { early = s; return; }
+    setAuth(s);
+  }
+
   function boot() {
     if (window.runtime && window.runtime.EventsOn) {
       window.runtime.EventsOn("install:progress", onProgress);
-      window.runtime.EventsOn("auth:changed", setAuth);
+      window.runtime.EventsOn("auth:changed", onAuth);
     }
     if (backend()) {
-      backend().GetAuth().then(revealAuth).catch(function () { revealAuth({ status: "guest" }); });
+      var b = backend();
+      b.GetAuth().then(function (s) {
+        s = early || s;
+        revealAuth(s);
+        if (s && s.status === "checking") {
+          b.VerifySessionIfStale().then(function (next) {
+            if (auth.status === "checking") setAuth(next);
+          }).catch(function () { setAuth({ status: "offline" }); });
+        }
+      }).catch(function () { revealAuth({ status: "guest" }); });
       refresh();
     } else {
       // Preview outside the launcher (used for visual checks).

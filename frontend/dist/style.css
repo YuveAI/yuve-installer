@@ -366,6 +366,9 @@ button { font: inherit; color: inherit; }
   user-select: text;
 }
 .modal-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 16px; }
+.modal-check { display: flex; align-items: center; justify-content: center; gap: 10px; color: var(--muted); font-size: 14px; }
+.modal-check .spinner { width: 16px; height: 16px; }
+.modal-offline { margin-bottom: 18px; color: var(--muted); font-size: 14px; }
 
 @media (min-width: 1000px) and (min-height: 600px) {
   .app { font-size: 15px; }

@@ -34,7 +34,16 @@
         <span class="wordmark">Yuve</span>
       </div>
       <div class="panes">
-        <div class="pane active" id="pane-start">
+        <div class="pane" id="pane-check" inert>
+          <p class="modal-check" role="status"><span class="spinner"></span>Checking session…</p>
+        </div>
+        <div class="pane" id="pane-offline" inert>
+          <p class="modal-offline" role="status">Unable to reach yuve.dev</p>
+          <div class="modal-actions">
+            <button type="button" class="btn btn-signup" data-gate="retry">Retry</button>
+          </div>
+        </div>
+        <div class="pane" id="pane-start" inert>
           <div class="modal-actions">
             <button type="button" class="btn btn-signup" data-gate="register">Sign up</button>
             <button type="button" class="btn btn-login" data-gate="login">Sign in</button>
