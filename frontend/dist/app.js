@@ -43,7 +43,7 @@
 
   function button(cls, label, action, id, disabled) {
     return '<button type="button" class="btn ' + cls + '" data-action="' + action + '" data-id="' + esc(id) + '"' +
-      (disabled ? " disabled" : "") + ">" + esc(label) + "</button>";
+      (disabled ? " disabled" : "") + '><span class="btn-label">' + esc(label) + "</span></button>";
   }
 
   var bannersEl = document.getElementById("banners");
@@ -128,14 +128,369 @@
     }
   });
 
+  var motionQuery = window.matchMedia ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
+  var FADE_OUT_MS = 170;
+  var FADE_IN_MS = 220;
+  var transitions = new Set();
+  var transitionMap = new WeakMap();
+  var runSeq = 0;
+  var completions = {};
+
+  function reducedMotion() {
+    return !!(motionQuery && motionQuery.matches);
+  }
+
+  function currentOpacity(el) {
+    var value = parseFloat(getComputedStyle(el).opacity);
+    return isFinite(value) ? value : 1;
+  }
+
+  function stopTransition(t) {
+    clearTimeout(t.timer);
+    t.timer = 0;
+    if (t.anim) {
+      t.anim.cancel();
+      t.anim = null;
+    }
+    t.phase = "";
+    transitions.delete(t);
+  }
+
+  function playOpacity(t, el, from, to, duration, easing) {
+    if (t.anim) t.anim.cancel();
+    t.anim = el.animate([{ opacity: from }, { opacity: to }], {
+      duration: duration,
+      easing: easing || "ease-out",
+      fill: "forwards"
+    });
+  }
+
+  function controller(el, key) {
+    var t = transitionMap.get(el);
+    if (!t) {
+      t = { el: el, key: key, apply: null, phase: "", timer: 0, anim: null };
+      transitionMap.set(el, t);
+    }
+    return t;
+  }
+
+  function fadeInElement(el) {
+    if (reducedMotion() || !el.animate) return;
+    var t = controller(el, el.textContent);
+    stopTransition(t);
+    t.phase = "in";
+    transitions.add(t);
+    playOpacity(t, el, 0, 1, FADE_IN_MS, "ease-out");
+    t.timer = setTimeout(function () { stopTransition(t); }, FADE_IN_MS);
+  }
+
+  // Sequential fade: the old content fades out, the latest content replaces it,
+  // and the new content fades in. Repeated updates during fade-out only change
+  // the pending content, so rapid progress events cannot restart or stack fades.
+  function transitionContent(el, key, apply) {
+    var t = transitionMap.get(el);
+    if (!t) {
+      t = controller(el, key);
+      apply();
+      return;
+    }
+    if (t.key === key) return;
+    t.key = key;
+    t.apply = apply;
+    if (reducedMotion() || !el.animate || !el.isConnected) {
+      stopTransition(t);
+      t.apply = null;
+      apply();
+      return;
+    }
+    if (t.phase === "out") return;
+    var from = currentOpacity(el);
+    stopTransition(t);
+    t.phase = "out";
+    transitions.add(t);
+    playOpacity(t, el, from, 0, FADE_OUT_MS, "ease-in");
+    t.timer = setTimeout(function () {
+      var latest = t.apply;
+      t.apply = null;
+      if (latest) latest();
+      t.phase = "in";
+      playOpacity(t, el, 0, 1, FADE_IN_MS, "ease-out");
+      t.timer = setTimeout(function () { stopTransition(t); }, FADE_IN_MS);
+    }, FADE_OUT_MS);
+  }
+
+  function fadeText(el, value) {
+    value = String(value == null ? "" : value);
+    if (!transitionMap.has(el)) {
+      controller(el, el.textContent);
+    }
+    transitionContent(el, value, function () { el.textContent = value; });
+  }
+
+  function directText(el, value) {
+    value = String(value == null ? "" : value);
+    var t = transitionMap.get(el);
+    if (t && t.phase === "out") {
+      t.key = value;
+      t.apply = function () { el.textContent = value; };
+      return;
+    }
+    if (t) t.key = value;
+    else controller(el, value);
+    if (el.textContent !== value) el.textContent = value;
+  }
+
+  if (motionQuery) {
+    var onMotionChange = function () {
+      if (!reducedMotion()) return;
+      Array.from(transitions).forEach(function (t) {
+        var apply = t.apply;
+        t.apply = null;
+        stopTransition(t);
+        if (apply) apply();
+      });
+    };
+    if (motionQuery.addEventListener) motionQuery.addEventListener("change", onMotionChange);
+    else if (motionQuery.addListener) motionQuery.addListener(onMotionChange);
+  }
+
+  function setBar(stage, value, initial) {
+    var fill = stage.querySelector(".bar > i");
+    if (!fill) return;
+    value = Math.max(0, Math.min(100, Number(value) || 0));
+    if (!initial && fill.dataset.progress != null) {
+      value = Math.max(value, Number(fill.dataset.progress) || 0);
+    }
+    fill.dataset.progress = String(value);
+    if (initial && !reducedMotion() && value > 0) {
+      fill.style.transition = "none";
+      fill.style.width = "0%";
+      void fill.offsetWidth;
+      fill.style.transition = "";
+    }
+    if (fill.style.width !== value + "%") fill.style.width = value + "%";
+  }
+
+  function insertStatus(body, next, animate) {
+    body.appendChild(next);
+    var fill = next.querySelector(".bar > i");
+    if (fill) setBar(next, parseFloat(fill.style.width) || 0, animate);
+    if (animate) fadeInElement(next);
+  }
+
+  function updateStatusContent(current, next) {
+    if (current.classList.contains("error")) {
+      fadeText(current, next.textContent);
+      return;
+    }
+    var oldName = current.querySelector(".stage-name");
+    var newName = next.querySelector(".stage-name");
+    var oldMeta = current.querySelector(".stage-meta");
+    var newMeta = next.querySelector(".stage-meta");
+    var nameState = transitionMap.get(oldName);
+    var previousName = nameState ? nameState.key : oldName.textContent;
+    var changed = previousName !== newName.textContent;
+    fadeText(oldName, newName.textContent);
+    var fill = next.querySelector(".bar > i");
+    setBar(current, parseFloat(fill.style.width) || 0, false);
+    var metaState = transitionMap.get(oldMeta);
+    var previousMeta = metaState ? metaState.key : oldMeta.textContent;
+    if (changed || (!previousMeta && newMeta.textContent) || (previousMeta && !newMeta.textContent)) {
+      fadeText(oldMeta, newMeta.textContent);
+    } else {
+      directText(oldMeta, newMeta.textContent);
+    }
+  }
+
+  function sameStatus(a, b) {
+    if (!a || !b) return !a && !b;
+    return a.classList.contains("error") === b.classList.contains("error") &&
+      a.getAttribute("data-run") === b.getAttribute("data-run");
+  }
+
+  var statusControllers = new WeakMap();
+
+  function patchStatus(body, next) {
+    var c = statusControllers.get(body);
+    if (!c) {
+      c = { desired: next, leaving: false, timer: 0, anim: null, el: body, phase: "", apply: null };
+      statusControllers.set(body, c);
+    }
+    c.desired = next;
+    if (c.leaving) return;
+    var current = body.querySelector(":scope > .stage");
+    if (sameStatus(current, next)) {
+      if (current) updateStatusContent(current, next);
+      return;
+    }
+    if (!current) {
+      insertStatus(body, next, true);
+      return;
+    }
+    function replace() {
+      c.leaving = false;
+      var old = body.querySelector(":scope > .stage");
+      if (old) old.remove();
+      if (c.desired) insertStatus(body, c.desired, true);
+    }
+    if (reducedMotion() || !current.animate) {
+      current.remove();
+      if (next) insertStatus(body, next, false);
+      return;
+    }
+    c.leaving = true;
+    c.phase = "out";
+    c.apply = replace;
+    transitions.add(c);
+    var from = currentOpacity(current);
+    var entering = transitionMap.get(current);
+    if (entering) stopTransition(entering);
+    playOpacity(c, current, from, 0, FADE_OUT_MS, "ease-in");
+    c.timer = setTimeout(function () {
+      c.apply = null;
+      stopTransition(c);
+      replace();
+    }, FADE_OUT_MS);
+  }
+
+  function buttonLabel(btn) {
+    var label = btn.querySelector(".btn-label");
+    return label ? label.textContent : btn.textContent;
+  }
+
+  function actionsKey(actions) {
+    return Array.prototype.map.call(actions.querySelectorAll("button"), function (b) {
+      return b.getAttribute("data-action") + ":" + buttonLabel(b);
+    }).join("|");
+  }
+
+  function syncButton(oldBtn, newBtn) {
+    Array.prototype.slice.call(oldBtn.attributes).forEach(function (attr) {
+      if (!newBtn.hasAttribute(attr.name)) oldBtn.removeAttribute(attr.name);
+    });
+    Array.prototype.slice.call(newBtn.attributes).forEach(function (attr) {
+      if (oldBtn.getAttribute(attr.name) !== attr.value) oldBtn.setAttribute(attr.name, attr.value);
+    });
+  }
+
+  function patchActions(current, next) {
+    var t = transitionMap.get(current);
+    var key = actionsKey(next);
+    var oldButtons = current.querySelectorAll("button");
+    var newButtons = next.querySelectorAll("button");
+
+    // Keep a single button (or an unchanged set of actions) and fade only its labels.
+    var compatible = oldButtons.length === newButtons.length && oldButtons.length > 0;
+    if (compatible && oldButtons.length > 1) {
+      for (var i = 0; i < oldButtons.length; i++) {
+        if (oldButtons[i].getAttribute("data-action") !== newButtons[i].getAttribute("data-action")) compatible = false;
+      }
+    }
+    if (compatible && !(t && t.phase === "out")) {
+      if (t) t.key = key;
+      Array.prototype.forEach.call(oldButtons, function (oldBtn, i) {
+        var newBtn = newButtons[i];
+        syncButton(oldBtn, newBtn);
+        var label = oldBtn.querySelector(".btn-label");
+        var value = buttonLabel(newBtn);
+        if (!transitionMap.has(label)) controller(label, label.textContent);
+        // If a label returns to its displayed text while fading out, reverse smoothly.
+        fadeText(label, value);
+      });
+      return;
+    }
+
+    if (!t) {
+      t = controller(current, actionsKey(current));
+    }
+    if (t.key === key) {
+      if (t.phase === "out") {
+        t.apply = function () { replaceActions(current, next); };
+      }
+      return;
+    }
+    current.classList.add("actions-changing");
+    transitionContent(current, key, function () { replaceActions(current, next); });
+  }
+
+  function replaceActions(current, next) {
+    var focused = current.contains(document.activeElement);
+    current.replaceChildren.apply(current, Array.prototype.slice.call(next.childNodes));
+    current.classList.remove("actions-changing");
+    if (focused) {
+      var target = current.querySelector("button:not(:disabled)");
+      if (target) target.focus({ preventScroll: true });
+    }
+  }
+
+  function patchCard(card, next) {
+    var icon = card.querySelector(".card-icon");
+    var nextIcon = next.querySelector(".card-icon");
+    if (icon.getAttribute("data-source") !== nextIcon.getAttribute("data-source")) {
+      icon.replaceWith(nextIcon);
+      bindIcon(nextIcon);
+    }
+
+    var body = card.querySelector(".card-body");
+    var nextBody = next.querySelector(".card-body");
+    var title = body.querySelector(".card-title");
+    var nextTitle = nextBody.querySelector(".card-title");
+    var name = title.querySelector(".card-name");
+    var nextName = nextTitle.querySelector(".card-name");
+    if (name.textContent !== nextName.textContent) name.textContent = nextName.textContent;
+
+    var badge = title.querySelector(".badge");
+    var nextBadge = nextTitle.querySelector(".badge");
+    if (badge && nextBadge) {
+      if (!transitionMap.has(badge)) controller(badge, badge.className + "|" + badge.textContent);
+      transitionContent(badge, nextBadge.className + "|" + nextBadge.textContent, function () {
+        badge.className = nextBadge.className;
+        badge.textContent = nextBadge.textContent;
+      });
+    } else if (badge && !nextBadge) {
+      badge.remove();
+    } else if (!badge && nextBadge) {
+      title.appendChild(nextBadge);
+      fadeInElement(nextBadge);
+    }
+
+    var desc = body.querySelector(".card-desc");
+    var nextDesc = nextBody.querySelector(".card-desc");
+    if (desc.textContent !== nextDesc.textContent) desc.textContent = nextDesc.textContent;
+
+    patchStatus(body, nextBody.querySelector(":scope > .stage"));
+    patchActions(card.querySelector(".actions"), next.querySelector(".actions"));
+  }
+
+  function bindIcon(root) {
+    root.querySelectorAll("img.card-icon-img").forEach(function (img) {
+      img.onerror = function () {
+        failedIcons[img.getAttribute("src")] = true;
+        if (img.parentNode) img.parentNode.innerHTML = fallbackIcon(img.getAttribute("data-icon"));
+      };
+    });
+  }
+
+  function clearCompletion(id) {
+    if (completions[id]) {
+      clearTimeout(completions[id].timer);
+      delete completions[id];
+    }
+  }
+
+  var lastBanners = null;
   function render() {
-    renderBanners();
-    folderEl.textContent = state.installDir || "";
+    var bannerKey = JSON.stringify([state.launcherUpdate || false, state.notice || null, dismissedNotice]);
+    if (bannerKey !== lastBanners) {
+      renderBanners();
+      lastBanners = bannerKey;
+    }
+    if (folderEl.textContent !== (state.installDir || "")) folderEl.textContent = state.installDir || "";
     folderEl.title = state.installDir || "";
     var html = "";
     state.products.forEach(function (p) {
-      var op = ops[p.id];
-      var busy = op && !op.error;
+      var op = ops[p.id] || completions[p.id];
+      var busy = op && !op.error && !op.completed;
       var badges = "";
       if (p.installed) {
         badges += '<span class="badge installed">Installed' + (p.installedVersion ? " " + esc(displayVersion(p.installedVersion)) : "") + "</span>";
@@ -146,11 +501,11 @@
       var status = "";
       if (op) {
         if (op.error) {
-          status = '<div class="stage error">' + esc(op.error) + "</div>";
+          status = '<div class="stage error" data-run="' + esc(op.run || "") + '">' + esc(op.error) + "</div>";
         } else {
           var meta = op.detail || "";
-          if (!meta && op.stage !== "Downloading" && op.kind !== "uninstall") meta = Math.max(0, Math.min(100, op.percent || 0)) + "%";
-          status = '<div class="stage"><span class="stage-name">' + esc(op.stage) + '</span><span class="bar"><i style="width:' +
+          if (!meta && !op.completed && op.stage !== "Downloading" && op.kind !== "uninstall") meta = Math.max(0, Math.min(100, op.percent || 0)) + "%";
+          status = '<div class="stage" data-run="' + esc(op.run || "") + '"><span class="stage-name">' + esc(op.stage) + '</span><span class="bar"><i style="width:' +
             Math.max(0, Math.min(100, op.percent || 0)) + '%"></i></span><span class="stage-meta">' + esc(meta) + '</span></div>';
         }
       }
@@ -170,19 +525,35 @@
       }
 
       html += '<section class="card" data-id="' + esc(p.id) + '">' +
-        '<div class="card-icon">' + iconHtml(p) + "</div>" +
+        '<div class="card-icon" data-source="' + esc(iconHtml(p)) + '">' + iconHtml(p) + "</div>" +
         '<div class="card-body"><div class="card-title"><span class="card-name">' + esc(p.name) + "</span>" + badges + "</div>" +
         '<div class="card-desc">' + esc(p.description) + "</div>" +
         status + "</div>" +
         '<div class="actions">' + actions + "</div></section>";
     });
-    productsEl.innerHTML = html;
-    productsEl.querySelectorAll("img.card-icon-img").forEach(function (img) {
-      img.onerror = function () {
-        failedIcons[img.getAttribute("src")] = true;
-        if (img.parentNode) img.parentNode.innerHTML = fallbackIcon(img.getAttribute("data-icon"));
-      };
+
+    var template = document.createElement("template");
+    template.innerHTML = html;
+    var existing = new Map();
+    Array.prototype.forEach.call(productsEl.children, function (card) {
+      existing.set(card.getAttribute("data-id"), card);
     });
+    Array.prototype.slice.call(template.content.children).forEach(function (next, index) {
+      var id = next.getAttribute("data-id");
+      var card = existing.get(id);
+      if (card) {
+        existing.delete(id);
+        patchCard(card, next);
+      } else {
+        card = next;
+        bindIcon(card);
+        var initialFill = card.querySelector(".bar > i");
+        if (initialFill) initialFill.dataset.progress = String(parseFloat(initialFill.style.width) || 0);
+      }
+      var at = productsEl.children[index] || null;
+      if (at !== card) productsEl.insertBefore(card, at);
+    });
+    existing.forEach(function (card) { card.remove(); });
   }
 
   function refresh() {
@@ -199,19 +570,21 @@
   function startOp(id, kind) {
     var b = backend();
     if (!b) return;
-    ops[id] = { stage: kind === "uninstall" ? "Removing" : "Downloading", percent: 2, kind: kind, detail: "" };
+    clearCompletion(id);
+    var run = ++runSeq;
+    ops[id] = { stage: kind === "uninstall" ? "Removing" : "Downloading", percent: 2, kind: kind, detail: "", run: run };
     render();
     var call = kind === "install" ? b.Install(id) : kind === "update" ? b.Update(id) : b.Uninstall(id);
     call.catch(function (err) {
       if (auth.status !== "signed_in") delete ops[id];
-      else ops[id] = { error: String(err), kind: kind };
+      else ops[id] = { error: String(err), kind: kind, run: run };
       render();
     });
   }
 
   productsEl.addEventListener("click", function (ev) {
     var btn = ev.target.closest("button[data-action]");
-    if (!btn || btn.disabled) return;
+    if (!btn || btn.disabled || btn.closest(".actions-changing")) return;
     var id = btn.getAttribute("data-id");
     var action = btn.getAttribute("data-action");
     if (action === "launch" || action === "console") {
@@ -398,14 +771,35 @@
     var prev = ops[p.id] || {};
     if (p.done) {
       if (p.error) {
-        ops[p.id] = { error: p.error, kind: prev.kind };
+        clearCompletion(p.id);
+        ops[p.id] = { error: p.error, kind: prev.kind, run: prev.run || ++runSeq };
         render();
         return;
       }
       delete ops[p.id];
-      refresh();
+      clearCompletion(p.id);
+      var c = null;
+      if (prev.stage) {
+        c = { stage: prev.stage, percent: prev.percent, detail: prev.detail, kind: prev.kind, run: prev.run, waiting: true };
+        completions[p.id] = c;
+      }
+      refresh().then(function () {
+        if (!c || completions[p.id] !== c) return;
+        c.waiting = false;
+        c.completed = true;
+        c.stage = c.kind === "uninstall" ? "Removed" : "Installed";
+        c.percent = 100;
+        c.detail = "";
+        render();
+        c.timer = setTimeout(function () {
+          if (completions[p.id] !== c) return;
+          delete completions[p.id];
+          render();
+        }, 1800);
+      });
       return;
     }
+    if (!prev.stage && !prev.error) clearCompletion(p.id);
     var kind = prev.kind || (p.stage === "Removing" ? "uninstall" : "install");
     var stage = p.stage;
     var percent = Math.max(0, Math.min(100, Number(p.percent) || 0));
@@ -419,7 +813,7 @@
       if (typeof prev.percent === "number") percent = Math.max(prev.percent, percent);
       if (!detail && stage === prev.stage && prev.detail) detail = prev.detail;
     }
-    ops[p.id] = { stage: stage, percent: percent, detail: detail, kind: kind };
+    ops[p.id] = { stage: stage, percent: percent, detail: detail, kind: kind, run: prev.run || ++runSeq };
     render();
   }
 

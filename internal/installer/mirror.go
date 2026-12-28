@@ -11,7 +11,9 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 // harnessRelease describes the Windows files that install.ps1 fetches from
@@ -149,6 +151,7 @@ type releaseMirror struct {
 	client   *http.Client
 	srv      *http.Server
 	ln       net.Listener
+	fallback atomic.Pointer[fallbackProgress]
 }
 
 func startReleaseMirror(dir, upstream string, client *http.Client) (*releaseMirror, error) {
@@ -182,6 +185,20 @@ func (rm *releaseMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		local := filepath.Join(rm.dir, name)
 		if st, err := os.Stat(local); err == nil && !st.IsDir() {
 			w.Header().Set("Content-Type", "application/octet-stream")
+			if f := rm.fallback.Load(); f != nil && r.Method == http.MethodGet && trackedArchive(name) {
+				f.begin(name, st.Size())
+				file, err := os.Open(local)
+				if err != nil {
+					http.Error(w, "cached release file unavailable", http.StatusInternalServerError)
+					return
+				}
+				defer file.Close()
+				w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
+				fw := &fallbackWriter{w: w, f: f, name: name}
+				n, err := io.Copy(fw, file)
+				f.end(name, n, err)
+				return
+			}
 			http.ServeFile(w, r, local)
 			return
 		}
@@ -206,6 +223,12 @@ func (rm *releaseMirror) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(resp.StatusCode)
 	if r.Method != http.MethodHead {
+		if f := rm.fallback.Load(); f != nil && trackedArchive(name) && resp.StatusCode == http.StatusOK {
+			f.begin(name, resp.ContentLength)
+			n, err := io.Copy(&fallbackWriter{w: w, f: f, name: name}, resp.Body)
+			f.end(name, n, err)
+			return
+		}
 		io.Copy(w, resp.Body)
 	}
 }

@@ -74,6 +74,10 @@ func (t *tracker) emit(p Progress) {
 		// Keep the telemetry moving forward while the phase is held.
 		if p.Stage == StageDownloading && t.last.Stage == StageDownloading && p.Downloaded < t.last.Downloaded {
 			p.Downloaded = t.last.Downloaded
+			if t.last.Detail != "" {
+				p.Detail = t.last.Detail
+				p.Total = t.last.Total
+			}
 		}
 	}
 	if p.Percent > 100 {

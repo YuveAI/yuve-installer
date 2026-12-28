@@ -51,7 +51,17 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	releaseURL := ""
 	var mirror *releaseMirror
 	releaseDir := filepath.Join(work, "release")
-	if rel, perr := m.planHarnessRelease(ctx, p.Manifest, dest, releaseDir); perr == nil {
+	rel, perr := m.planHarnessRelease(ctx, p.Manifest, dest, releaseDir)
+	if perr != nil && ctx.Err() == nil {
+		// Retry a transient planning failure once before using the script's own download.
+		rel, perr = m.planHarnessRelease(ctx, p.Manifest, dest, releaseDir)
+	}
+	if perr == nil {
+		for i := range rel.files {
+			if rel.files[i].size <= 0 {
+				rel.files[i].size = m.probeSize(ctx, rel.base+"/"+rel.files[i].name)
+			}
+		}
 		var total int64
 		known := true
 		for _, f := range rel.files {
@@ -79,6 +89,8 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 				e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(fileBase+done, t), Downloaded: fileBase + done, Total: t, Speed: -1})
 			})
 			if err != nil {
+				// Never serve a partial pre-download from the fallback mirror.
+				_ = os.Remove(filepath.Join(releaseDir, f.name))
 				ok = false
 				break
 			}
@@ -102,8 +114,35 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	} else if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	preloaded := mirror != nil
+	var fallback *fallbackProgress
+	if mirror == nil {
+		// Let install.ps1 download through a counting mirror so the fallback
+		// path still reports downloaded bytes, remaining bytes and speed.
+		base := releaseBase(p.Manifest)
+		if strings.HasPrefix(base, "https://") {
+			if _, err := os.Stat(releaseDir); os.IsNotExist(err) {
+				_ = os.MkdirAll(releaseDir, 0o755)
+			}
+			if rel == nil {
+				rel = m.fallbackHarnessRelease(ctx, p.Manifest, dest)
+			}
+			if mr, merr := startReleaseMirror(releaseDir, base, m.Client); merr == nil {
+				fallback = newFallbackProgress(p.ID, e, rel)
+				mr.fallback.Store(fallback)
+				mirror = mr
+				releaseURL = mr.URL()
+			}
+		}
+	}
 	if mirror != nil {
 		defer mirror.Close()
+	}
+	if fallback != nil {
+		defer fallback.close()
 	}
 
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
@@ -115,7 +154,7 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 		return err
 	}
 	cmd.Stderr = cmd.Stdout
-	if mirror != nil {
+	if preloaded {
 		emit(e, p.ID, StageInstalling, downloadEnd+2)
 	}
 	if err := cmd.Start(); err != nil {
@@ -126,7 +165,7 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	stop := make(chan struct{})
 	var creepMu sync.Mutex
 	stopped := false
-	if mirror != nil {
+	if preloaded {
 		// Creep forward slowly while install.ps1 unpacks and configures.
 		go func() {
 			pct := downloadEnd + 2
@@ -162,19 +201,27 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 			tail = tail[1:]
 		}
 		tailMu.Unlock()
-		if mirror != nil {
+		if preloaded {
 			continue // phases are driven by the launcher, never by script output
 		}
 		stage, pct := harnessStage(line)
 		if stage != "" {
-			emit(e, p.ID, stage, pct)
+			if fallback != nil {
+				fallback.scriptStage(stage, pct)
+			} else {
+				emit(e, p.ID, stage, pct)
+			}
 		}
 	}
 	creepMu.Lock()
 	stopped = true
 	creepMu.Unlock()
 	close(stop)
-	if err := cmd.Wait(); err != nil {
+	waitErr := cmd.Wait()
+	if fallback != nil {
+		fallback.close()
+	}
+	if err := waitErr; err != nil {
 		return fmt.Errorf("Yuve Harness installation failed: %s", strings.Join(tail, " | "))
 	}
 

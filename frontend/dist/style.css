@@ -192,7 +192,7 @@ button { font: inherit; color: inherit; }
   background-size: 250% 100%;
   background-repeat: no-repeat;
   animation: bar-shimmer 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  transition: width 220ms ease;
+  transition: width 420ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 @keyframes bar-shimmer {
   0% { background-position: 125% 0; }
@@ -485,4 +485,15 @@ button { font: inherit; color: inherit; }
   color: var(--mint);
   font-size: 11px;
   font-weight: 700;
+}
+
+/* Keep product cards mounted so progress, shimmer and label fades stay continuous. */
+.actions .btn-label { display: inline-block; }
+.actions.actions-changing { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  .bar > i { animation: none; background-image: none; transition: none; }
+  .card .stage, .card .stage *, .card .badge, .card .actions, .card .actions .btn, .card .actions .btn-label {
+    animation: none !important;
+    transition: none !important;
+  }
 }
