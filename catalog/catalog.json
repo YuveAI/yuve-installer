@@ -12,7 +12,8 @@
       "manifest": "https://yuve.dev/releases/latest/manifest.json",
       "installer": "https://yuve.dev/install.ps1",
       "installSubdir": "harness",
-      "executable": "bin/yuve.cmd"
+      "executable": "gui/Yuve Harness.exe",
+      "consoleExecutable": "bin/yuve.cmd"
     },
     {
       "id": "yuve-desktop",
