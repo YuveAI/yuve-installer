@@ -220,12 +220,12 @@ jobs:
           set -euo pipefail
           out="$RUNNER_TEMP/release"
           cp catalog/catalog.json "$out/catalog.json"
-          setup=$(sha256sum "$out/Yuve-Setup.exe" | cut -d' ' -f1)
+          setup=$(sha256sum < "$out/Yuve-Setup.exe" | cut -d' ' -f1)
           size=$(stat -c %s "$out/Yuve-Setup.exe")
           jq -n --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
-            --arg catalog "$(sha256sum "$out/catalog.json" | cut -d' ' -f1)" \
+            --arg catalog "$(sha256sum < "$out/catalog.json" | cut -d' ' -f1)" \
             '{name:"Yuve Setup", version:"1.0.0", commit:$commit, file:"Yuve-Setup.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
-          (cd "$out" && sha256sum Yuve-Setup.exe catalog.json manifest.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+          (cd "$out" && for f in Yuve-Setup.exe catalog.json manifest.json; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "setup_sha256=$setup" >> "$GITHUB_OUTPUT"
           cat "$out/manifest.json"
 
