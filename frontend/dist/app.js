@@ -148,17 +148,18 @@
         if (op.error) {
           status = '<div class="stage error">' + esc(op.error) + "</div>";
         } else {
-          status = '<div class="stage"><span>' + esc(op.stage) + '</span><span class="bar"><i style="width:' +
-            Math.max(0, Math.min(100, op.percent || 0)) + '%"></i></span></div>';
+          var meta = op.detail || "";
+          if (!meta && op.stage !== "Downloading" && op.kind !== "uninstall") meta = Math.max(0, Math.min(100, op.percent || 0)) + "%";
+          status = '<div class="stage"><span class="stage-name">' + esc(op.stage) + '</span><span class="bar"><i style="width:' +
+            Math.max(0, Math.min(100, op.percent || 0)) + '%"></i></span><span class="stage-meta">' + esc(meta) + '</span></div>';
         }
       }
 
       var actions = "";
       if (busy) {
-        actions = button("btn-primary", op.kind === "uninstall" ? "Removing…" : "Downloading…", "none", p.id, true);
-        if (op.kind !== "uninstall" && op.stage !== "Downloading") {
-          actions = button("btn-primary", op.stage + "…", "none", p.id, true);
-        }
+        var busyLabel = op.kind === "uninstall" ? "Removing…" : "Downloading…";
+        if (op.kind !== "uninstall" && op.stage !== "Downloading") busyLabel = op.stage + "…";
+        actions = button("btn-primary btn-busy", busyLabel, "none", p.id, true);
       } else if (!p.installed) {
         actions = button("btn-primary", "Download", "install", p.id, false);
       } else {
@@ -198,7 +199,7 @@
   function startOp(id, kind) {
     var b = backend();
     if (!b) return;
-    ops[id] = { stage: kind === "uninstall" ? "Removing" : "Downloading", percent: 2, kind: kind };
+    ops[id] = { stage: kind === "uninstall" ? "Removing" : "Downloading", percent: 2, kind: kind, detail: "" };
     render();
     var call = kind === "install" ? b.Install(id) : kind === "update" ? b.Update(id) : b.Uninstall(id);
     call.catch(function (err) {
@@ -218,10 +219,65 @@
       if (b) (action === "console" ? b.LaunchConsole(id) : b.Launch(id)).catch(function (err) { toast(String(err)); });
       return;
     }
-    if (action === "install" || action === "update" || action === "uninstall") {
+    if (action === "uninstall") {
+      openRemoveConfirm(id);
+      return;
+    }
+    if (action === "install" || action === "update") {
       delete ops[id];
       startOp(id, action);
     }
+  });
+
+  var removeEl = document.getElementById("remove-confirm");
+  var removeTitleEl = document.getElementById("remove-title");
+  var removeTextEl = document.getElementById("remove-text");
+  var removeCancelBtn = document.getElementById("remove-cancel");
+  var removeApplyBtn = document.getElementById("remove-apply");
+  var removeId = "";
+  var removeReturnFocus = null;
+
+  function productName(id) {
+    for (var i = 0; i < state.products.length; i++) {
+      if (state.products[i].id === id) return state.products[i].name || id;
+    }
+    return id;
+  }
+
+  function openRemoveConfirm(id) {
+    var name = productName(id);
+    removeId = id;
+    removeTitleEl.textContent = "Remove " + name + "?";
+    removeTextEl.textContent = "Are you sure you want to remove " + name + " from this computer?";
+    removeReturnFocus = document.activeElement;
+    appEl.inert = true;
+    removeEl.inert = false;
+    removeEl.setAttribute("aria-hidden", "false");
+    removeEl.classList.add("open");
+    removeCancelBtn.focus({ preventScroll: true });
+  }
+
+  function closeRemoveConfirm() {
+    if (!removeEl.classList.contains("open")) return;
+    removeEl.classList.remove("open");
+    removeEl.inert = true;
+    removeEl.setAttribute("aria-hidden", "true");
+    appEl.inert = auth.status !== "signed_in";
+    removeId = "";
+    if (removeReturnFocus && removeReturnFocus.focus) removeReturnFocus.focus({ preventScroll: true });
+  }
+
+  removeCancelBtn.addEventListener("click", closeRemoveConfirm);
+  removeEl.querySelector(".gate-scrim").addEventListener("click", closeRemoveConfirm);
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape" && removeEl.classList.contains("open")) closeRemoveConfirm();
+  });
+  removeApplyBtn.addEventListener("click", function () {
+    var id = removeId;
+    if (!id) return;
+    closeRemoveConfirm();
+    delete ops[id];
+    startOp(id, "uninstall");
   });
 
   var moveEl = document.getElementById("move-confirm");
@@ -335,6 +391,8 @@
     });
   });
 
+  var PHASE = { "Downloading": 1, "Checking files": 2, "Installing": 3, "Setting up": 4 };
+
   function onProgress(p) {
     if (!p || !p.id) return;
     var prev = ops[p.id] || {};
@@ -348,7 +406,20 @@
       refresh();
       return;
     }
-    ops[p.id] = { stage: p.stage, percent: p.percent, kind: prev.kind || (p.stage === "Removing" ? "uninstall" : "install") };
+    var kind = prev.kind || (p.stage === "Removing" ? "uninstall" : "install");
+    var stage = p.stage;
+    var percent = Math.max(0, Math.min(100, Number(p.percent) || 0));
+    var detail = p.detail || "";
+    if (kind !== "uninstall" && !prev.error && prev.stage) {
+      // Monotonic guard: never move back a phase or a percent within one run.
+      if ((PHASE[prev.stage] || 0) > (PHASE[stage] || 0) && PHASE[stage]) {
+        stage = prev.stage;
+        if (stage !== "Downloading") detail = prev.detail || "";
+      }
+      if (typeof prev.percent === "number") percent = Math.max(prev.percent, percent);
+      if (!detail && stage === prev.stage && prev.detail) detail = prev.detail;
+    }
+    ops[p.id] = { stage: stage, percent: percent, detail: detail, kind: kind };
     render();
   }
 

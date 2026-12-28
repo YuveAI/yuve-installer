@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/YuveAI/yuve-installer/internal/catalog"
 	"github.com/YuveAI/yuve-installer/internal/config"
@@ -33,7 +35,6 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	if err := m.download(ctx, p.Installer, script, 0, nil); err != nil {
 		return fmt.Errorf("could not download the Yuve Harness installer: %w", err)
 	}
-	emit(e, p.ID, StageChecking, 10)
 	head, err := os.ReadFile(script)
 	if err != nil {
 		return err
@@ -44,8 +45,69 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 
 	version, _ := m.latestVersion(ctx, p)
 
+	// Pre-download every release file install.ps1 needs, with real byte
+	// progress, then let install.ps1 read them from a loopback mirror. This
+	// keeps one stable "Downloading" phase followed by one "Installing" phase.
+	releaseURL := ""
+	var mirror *releaseMirror
+	releaseDir := filepath.Join(work, "release")
+	if rel, perr := m.planHarnessRelease(ctx, p.Manifest, dest, releaseDir); perr == nil {
+		var total int64
+		known := true
+		for _, f := range rel.files {
+			if f.size <= 0 {
+				known = false
+			}
+			total += f.size
+		}
+		var base int64
+		ok := true
+		for _, f := range rel.files {
+			fileBase := base
+			var seen int64
+			err := m.download(ctx, rel.base+"/"+f.name, filepath.Join(releaseDir, f.name), f.size, func(done, size int64) {
+				if size > seen {
+					seen = size
+				}
+				if done > seen {
+					seen = done
+				}
+				t := total
+				if !known {
+					t = 0
+				}
+				e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(fileBase+done, t), Downloaded: fileBase + done, Total: t, Speed: -1})
+			})
+			if err != nil {
+				ok = false
+				break
+			}
+			if f.size > seen {
+				seen = f.size
+			}
+			base += seen
+			if known && base > total {
+				total = base
+			}
+		}
+		if ok {
+			if known {
+				e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadEnd, Downloaded: base, Total: total, Speed: -1})
+			}
+			if mr, merr := startReleaseMirror(releaseDir, rel.base, m.Client); merr == nil {
+				mirror = mr
+				releaseURL = mr.URL()
+			}
+		}
+	} else if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if mirror != nil {
+		defer mirror.Close()
+	}
+
 	cmd := exec.CommandContext(ctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script)
-	cmd.Env = harnessEnv(dest)
+	cmd.Env = harnessEnv(dest, releaseURL)
 	cmd.Env = windowsPowerShellModules(cmd.Env)
 	hideWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
@@ -53,10 +115,40 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 		return err
 	}
 	cmd.Stderr = cmd.Stdout
+	if mirror != nil {
+		emit(e, p.ID, StageInstalling, downloadEnd+2)
+	}
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("could not start PowerShell: %w", err)
 	}
 	var tail []string
+	var tailMu sync.Mutex
+	stop := make(chan struct{})
+	var creepMu sync.Mutex
+	stopped := false
+	if mirror != nil {
+		// Creep forward slowly while install.ps1 unpacks and configures.
+		go func() {
+			pct := downloadEnd + 2
+			tk := time.NewTicker(1500 * time.Millisecond)
+			defer tk.Stop()
+			for {
+				select {
+				case <-stop:
+					return
+				case <-tk.C:
+					if pct < 90 {
+						pct++
+						creepMu.Lock()
+						if !stopped {
+							emit(e, p.ID, StageInstalling, pct)
+						}
+						creepMu.Unlock()
+					}
+				}
+			}
+		}()
+	}
 	scanner := bufio.NewScanner(stdout)
 	scanner.Buffer(make([]byte, 64<<10), 1<<20)
 	for scanner.Scan() {
@@ -64,15 +156,24 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 		if line == "" {
 			continue
 		}
+		tailMu.Lock()
 		tail = append(tail, line)
 		if len(tail) > 15 {
 			tail = tail[1:]
+		}
+		tailMu.Unlock()
+		if mirror != nil {
+			continue // phases are driven by the launcher, never by script output
 		}
 		stage, pct := harnessStage(line)
 		if stage != "" {
 			emit(e, p.ID, stage, pct)
 		}
 	}
+	creepMu.Lock()
+	stopped = true
+	creepMu.Unlock()
+	close(stop)
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("Yuve Harness installation failed: %s", strings.Join(tail, " | "))
 	}
@@ -101,7 +202,7 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	return err
 }
 
-func harnessEnv(dest string) []string {
+func harnessEnv(dest, releaseURL string) []string {
 	env := os.Environ()
 	out := env[:0:0]
 	for _, kv := range env {
@@ -111,7 +212,11 @@ func harnessEnv(dest string) []string {
 		}
 		out = append(out, kv)
 	}
-	return append(out, "YUVE_HOME="+dest)
+	out = append(out, "YUVE_HOME="+dest)
+	if releaseURL != "" {
+		out = append(out, "YUVE_RELEASE_URL="+releaseURL)
+	}
+	return out
 }
 
 func harnessStage(line string) (string, int) {

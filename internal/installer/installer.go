@@ -35,6 +35,12 @@ type Progress struct {
 	Percent int    `json:"percent"`
 	Done    bool   `json:"done"`
 	Error   string `json:"error"`
+
+	// Download telemetry, set while Stage is Downloading.
+	Downloaded int64   `json:"downloaded,omitempty"`
+	Total      int64   `json:"total,omitempty"`
+	Speed      float64 `json:"speed,omitempty"` // bytes per second, smoothed
+	Detail     string  `json:"detail,omitempty"`
 }
 
 // Emit receives progress updates.
@@ -183,9 +189,14 @@ func (m *Manager) latestVersion(ctx context.Context, p catalog.Product) (string,
 }
 
 func emit(e Emit, id, stage string, pct int) {
-	if e != nil {
-		e(Progress{ID: id, Stage: stage, Percent: pct})
+	if e == nil {
+		return
 	}
+	p := Progress{ID: id, Stage: stage, Percent: pct}
+	if stage == StageInstalling || stage == StageSettingUp || stage == StageChecking {
+		p.Detail = "Extracting & configuring..."
+	}
+	e(p)
 }
 
 func finish(e Emit, id string, err error) error {
@@ -206,6 +217,7 @@ func (m *Manager) Install(ctx context.Context, p catalog.Product, e Emit) error 
 		return finish(e, p.ID, err)
 	}
 	defer m.unlock(p.ID)
+	e = newTracker(e).emit
 	var err error
 	switch p.Kind {
 	case "desktop":
@@ -253,18 +265,19 @@ func (m *Manager) installDesktop(ctx context.Context, p catalog.Product, e Emit)
 	defer os.RemoveAll(work)
 
 	zipPath := filepath.Join(work, "package.zip")
-	if err := m.download(ctx, url, zipPath, dm.Size, func(pct int) {
-		emit(e, p.ID, StageDownloading, 3+pct*67/100)
+	if err := m.download(ctx, url, zipPath, dm.Size, func(done, total int64) {
+		e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(done, total), Downloaded: done, Total: total,
+			Speed: -1}) // negative speed asks the tracker to compute the smoothed rate
 	}); err != nil {
 		return fmt.Errorf("download failed: %w", err)
 	}
 
-	emit(e, p.ID, StageChecking, 72)
+	emit(e, p.ID, StageChecking, 82)
 	if err := VerifySHA256(zipPath, dm.SHA256); err != nil {
 		return err
 	}
 
-	emit(e, p.ID, StageInstalling, 80)
+	emit(e, p.ID, StageInstalling, 86)
 	staged := filepath.Join(work, "unpacked")
 	if err := ExtractZip(zipPath, staged); err != nil {
 		return fmt.Errorf("could not unpack the download: %w", err)
@@ -313,7 +326,8 @@ func findExecutableRoot(dir, exe string) (string, error) {
 	return "", fmt.Errorf("the download does not contain %s", exe)
 }
 
-func (m *Manager) download(ctx context.Context, url, dest string, size int64, progress func(int)) error {
+// download fetches url into dest. progress receives (bytesDone, totalBytes).
+func (m *Manager) download(ctx context.Context, url, dest string, size int64, progress func(done, total int64)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return err
@@ -336,7 +350,10 @@ func (m *Manager) download(ctx context.Context, url, dest string, size int64, pr
 	}
 	var done int64
 	buf := make([]byte, 256<<10)
-	last := -1
+	lastEmit := time.Time{}
+	if progress != nil {
+		progress(0, size)
+	}
 	for {
 		n, rerr := resp.Body.Read(buf)
 		if n > 0 {
@@ -345,15 +362,9 @@ func (m *Manager) download(ctx context.Context, url, dest string, size int64, pr
 				return werr
 			}
 			done += int64(n)
-			if size > 0 && progress != nil {
-				pct := int(done * 100 / size)
-				if pct > 100 {
-					pct = 100
-				}
-				if pct != last {
-					last = pct
-					progress(pct)
-				}
+			if progress != nil && time.Since(lastEmit) >= 100*time.Millisecond {
+				lastEmit = time.Now()
+				progress(done, size)
 			}
 		}
 		if rerr == io.EOF {
@@ -364,7 +375,27 @@ func (m *Manager) download(ctx context.Context, url, dest string, size int64, pr
 			return rerr
 		}
 	}
-	return f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if progress != nil {
+		if size <= 0 || done > size {
+			size = done
+		}
+		progress(done, size)
+	}
+	return nil
+}
+
+func downloadPct(done, total int64) int {
+	if total <= 0 {
+		return 1
+	}
+	pct := int(done * downloadEnd / total)
+	if pct > downloadEnd {
+		pct = downloadEnd
+	}
+	return pct
 }
 
 // LaunchConsole opens the product's command-line entry point in a console window.

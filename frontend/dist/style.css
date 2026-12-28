@@ -164,6 +164,16 @@ button { font: inherit; color: inherit; }
   color: var(--muted);
 }
 .stage.error { color: var(--danger); }
+.stage-name { flex: none; min-width: 74px; white-space: nowrap; }
+.stage-meta {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-feature-settings: "tnum" 1;
+  text-align: right;
+  min-width: 0;
+}
+.actions .btn.btn-busy { min-width: 140px; }
 .bar {
   flex: 1;
   height: 4px;
@@ -176,8 +186,20 @@ button { font: inherit; color: inherit; }
   height: 100%;
   width: 0;
   border-radius: 999px;
-  background: var(--mint);
+  background-color: var(--mint);
+  background-image: linear-gradient(100deg,
+    #6ed2cb 0%, #6ed2cb 35%, #a9e6e1 44%, #f0f4f4 50%, #a9e6e1 56%, #6ed2cb 65%, #6ed2cb 100%);
+  background-size: 250% 100%;
+  background-repeat: no-repeat;
+  animation: bar-shimmer 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
   transition: width 220ms ease;
+}
+@keyframes bar-shimmer {
+  0% { background-position: 125% 0; }
+  100% { background-position: -125% 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar > i { animation: none; background-image: none; transition: none; }
 }
 
 .actions { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
@@ -446,6 +468,14 @@ button { font: inherit; color: inherit; }
 .move-error { margin: 14px 0 0; color: var(--danger, #e58a96); font-size: 13px; line-height: 1.45; text-align: center; }
 .move-actions { display: flex; justify-content: space-between; width: 100%; gap: 10px; margin-top: 20px; }
 .move-actions .btn { height: 38px; min-width: 104px; border-radius: 10px; }
+.btn-danger {
+  background: #8f3443;
+  border-color: #8f3443;
+  color: #f0f4f4;
+  font-weight: 600;
+}
+.btn-danger:hover:not(:disabled) { background: #a03d4e; border-color: #a03d4e; }
+.btn-danger:focus-visible { outline-color: #f0f4f4; }
 
 .chip-role {
   flex: none;
