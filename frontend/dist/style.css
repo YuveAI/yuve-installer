@@ -293,7 +293,7 @@ button { font: inherit; color: inherit; }
 .modal {
   position: relative;
   width: 360px;
-  padding: 26px 28px 26px;
+  padding: 24px 28px 28px;
   border: 1px solid rgba(110, 210, 203, 0.28);
   border-radius: 18px;
   background: linear-gradient(180deg, #1a2326 0%, #141b1d 100%);
@@ -318,12 +318,12 @@ button { font: inherit; color: inherit; }
 .modal-brand .mark { width: 32px; height: 32px; }
 .modal-brand .wordmark { font-size: 22px; }
 
-.panes { display: grid; margin-top: 12px; }
+.panes { display: grid; margin-top: 22px; }
 .pane {
   grid-area: 1 / 1;
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
+  justify-content: center;
   opacity: 0;
   transform: translateY(6px);
   pointer-events: none;
@@ -331,11 +331,10 @@ button { font: inherit; color: inherit; }
 }
 .pane.active { opacity: 1; transform: none; pointer-events: auto; }
 
-.modal-sub { color: var(--muted); font-size: 13.5px; white-space: nowrap; }
-.modal-actions { display: flex; flex-direction: column; gap: 10px; margin-top: 22px; }
-.modal-actions .btn { height: 38px; border-radius: 10px; }
-.modal-actions.row { flex-direction: row; justify-content: center; margin-top: 14px; }
-.modal-actions.row .btn { height: 34px; }
+.modal-actions { display: flex; flex-direction: column; gap: 12px; }
+.modal-actions .btn { height: 42px; border-radius: 10px; }
+.modal-actions.row { flex-direction: row; justify-content: center; margin-top: 10px; }
+.modal-actions.row .btn { height: 30px; }
 
 .btn-signup { background: #141b1d; border-color: rgba(110, 210, 203, 0.6); color: #6ed2cb; font-weight: 600; }
 .btn-signup:hover:not(:disabled) { background: #1a2628; border-color: #6ed2cb; }
@@ -345,16 +344,17 @@ button { font: inherit; color: inherit; }
 .btn-link:hover:not(:disabled) { background: rgba(110, 210, 203, 0.08); }
 
 .device-code {
-  margin: 2px auto 0;
-  padding: 8px 16px;
+  margin: 0 auto;
+  padding: 4px 16px;
+  line-height: 24px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: #111617;
   color: var(--mint);
-  font-size: 22px;
+  font-size: 20px;
   font-weight: 600;
   letter-spacing: 0.12em;
   font-variant-numeric: tabular-nums;
   user-select: text;
 }
-.modal-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 13px; }
+.modal-wait { display: flex; align-items: center; justify-content: center; gap: 8px; margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 16px; }
