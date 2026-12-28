@@ -9,6 +9,7 @@ import (
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
+	"github.com/YuveAI/yuve-installer/internal/auth"
 	"github.com/YuveAI/yuve-installer/internal/catalog"
 	"github.com/YuveAI/yuve-installer/internal/config"
 	"github.com/YuveAI/yuve-installer/internal/installer"
@@ -23,6 +24,7 @@ type App struct {
 	store   *config.Store
 	manager *installer.Manager
 	loader  *catalog.Loader
+	account *auth.Service
 
 	mu  sync.Mutex
 	cat *catalog.Catalog
@@ -42,11 +44,27 @@ func newApp() (*App, error) {
 	}
 	store := config.Open(dir)
 	url := os.Getenv("YUVE_CATALOG_URL")
-	return &App{
+	authPath, err := auth.DefaultPath()
+	if err != nil {
+		return nil, err
+	}
+	a := &App{
 		store:   store,
 		manager: installer.New(store),
 		loader:  &catalog.Loader{URL: url, CacheDir: dir, Embedded: embeddedCatalog},
-	}, nil
+	}
+	a.account = &auth.Service{
+		Client:      auth.NewClient(auth.DefaultServer, launcherVersion),
+		Store:       &auth.Store{Path: authPath},
+		DeviceName:  "Yuve Launcher",
+		OpenBrowser: a.openBrowser,
+		OnChange: func(s auth.State) {
+			if a.ctx != nil {
+				runtime.EventsEmit(a.ctx, "auth:changed", s)
+			}
+		},
+	}
+	return a, nil
 }
 
 func (a *App) startup(ctx context.Context) { a.ctx = ctx }

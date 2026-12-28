@@ -58,6 +58,14 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Windows unit tests (DPAPI and device sign-in)
+        shell: bash
+        run: |
+          set -euo pipefail
+          go test -race -count=1 ./...
+          go test -count=1 -v -run 'TestDPAPIRoundTrip|TestStoreNeverWritesPlaintext' ./internal/auth | tee "$RUNNER_TEMP/dpapi.log"
+          grep -q -- '--- PASS: TestDPAPIRoundTrip' "$RUNNER_TEMP/dpapi.log"
+
       - name: Decide whether to rebuild YuveLauncher.exe
         id: decide
         shell: bash
@@ -208,6 +216,19 @@ jobs:
           if (-not (Test-Path -LiteralPath $yuve)) { throw "yuve.cmd missing at $yuve" }
           & $yuve --version
           if ($LASTEXITCODE -ne 0) { throw "yuve --version exited with $LASTEXITCODE" }
+          $shared = Join-Path $env:USERPROFILE '.yuve'
+          $authFile = Join-Path $shared 'auth.json'
+          $hadShared = Test-Path -LiteralPath $shared
+          New-Item -ItemType Directory -Force -Path $shared | Out-Null
+          Add-Type -AssemblyName System.Security
+          $blob = [Security.Cryptography.ProtectedData]::Protect([Text.Encoding]::UTF8.GetBytes('yv_ci0123456789abcdefghij'), $null, 'CurrentUser')
+          $doc = @{ schema = 1; server = 'https://yuve.dev'; user_id = 'ci'; email = 'ci@example.com'; name = 'ci'; api_key_dpapi = [Convert]::ToBase64String($blob) } | ConvertTo-Json
+          [IO.File]::WriteAllText($authFile, $doc, (New-Object Text.UTF8Encoding $false))
+          $status = (& $yuve status 2>&1 | ForEach-Object { "$_" }) -join [Environment]::NewLine
+          Remove-Item -LiteralPath $authFile -Force
+          if (-not $hadShared) { Remove-Item -LiteralPath $shared -Recurse -Force }
+          if ($status -notmatch 'launcher:auth.json') { Write-Host $status; throw 'Yuve Harness did not pick up the launcher sign-in' }
+          Write-Host 'Yuve Harness picked up the DPAPI-protected launcher sign-in'
           $code = Invoke-Setup @('--uninstall', 'yuve-harness', '--silent')
           if ($code -ne 0) { throw "harness uninstall exited with $code" }
           if (Test-Path -LiteralPath (Join-Path $dir 'harness')) { throw 'harness directory still exists after uninstall' }

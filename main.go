@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"embed"
 	"os"
 
@@ -29,6 +30,7 @@ func main() {
 		BackgroundColour: &options.RGBA{R: 0x11, G: 0x16, B: 0x17, A: 255},
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
+		OnShutdown:       func(context.Context) { app.account.Cancel() },
 		Bind:             []interface{}{app},
 		Windows: &windows.Options{
 			Theme: windows.Dark,

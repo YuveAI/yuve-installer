@@ -192,3 +192,101 @@ button { font: inherit; color: inherit; }
   color: var(--text);
   font-size: 13px;
 }
+
+.header { height: 32px; flex: none; }
+.account { position: relative; display: flex; align-items: center; gap: 6px; min-width: 0; }
+
+.btn-signin {
+  height: 30px;
+  padding: 0 14px;
+  background: var(--card);
+  border-color: rgba(110, 210, 203, 0.38);
+  color: var(--mint);
+  font-size: 13px;
+  font-weight: 600;
+}
+.btn-signin:hover:not(:disabled) { background: #1d2729; border-color: rgba(110, 210, 203, 0.7); }
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card);
+  color: var(--muted);
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+.spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid rgba(110, 210, 203, 0.25);
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  animation: spin 0.9s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+.waiting-code { color: var(--mint); font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }
+.waiting .btn { height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; }
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 240px;
+  height: 30px;
+  padding: 0 10px 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--card);
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.chip:hover, .chip[aria-expanded="true"] { border-color: rgba(110, 210, 203, 0.45); background: #1d2729; }
+.chip:focus-visible { outline: 2px solid var(--mint); outline-offset: 2px; }
+.avatar {
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--mint);
+  color: #0b1616;
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+.chip-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-caret { width: 10px; height: 10px; flex: none; }
+
+.menu {
+  position: absolute;
+  top: 36px;
+  right: 0;
+  z-index: 10;
+  min-width: 150px;
+  padding: 4px;
+  border: 1px solid #314043;
+  border-radius: 10px;
+  background: #182022;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+.menu[hidden] { display: none; }
+.menu button {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  text-align: left;
+  font-size: 13px;
+  cursor: pointer;
+}
+.menu button:hover, .menu button:focus-visible { background: #223033; outline: none; }
+.menu .danger { color: var(--danger); }

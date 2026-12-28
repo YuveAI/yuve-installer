@@ -1,3 +1,30 @@
+export namespace auth {
+	
+	export class State {
+	    status: string;
+	    userId?: string;
+	    email?: string;
+	    name?: string;
+	    userCode?: string;
+	    error?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new State(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.status = source["status"];
+	        this.userId = source["userId"];
+	        this.email = source["email"];
+	        this.name = source["name"];
+	        this.userCode = source["userCode"];
+	        this.error = source["error"];
+	    }
+	}
+
+}
+
 export namespace installer {
 	
 	export class ProductState {

@@ -164,11 +164,84 @@
     render();
   }
 
+  var accountEl = document.getElementById("account");
+  var auth = { status: "guest" };
+
+  function renderAuth() {
+    if (auth.status === "waiting") {
+      accountEl.innerHTML = '<div class="waiting" role="status"><span class="spinner"></span><span>Waiting…</span>' +
+        (auth.userCode ? '<span class="waiting-code" title="Confirm this code in your browser">' + esc(auth.userCode) + "</span>" : "") +
+        '<button type="button" class="btn btn-ghost" data-auth="cancel">Cancel</button></div>';
+    } else if (auth.status === "signed_in") {
+      var label = auth.email || auth.name || "Yuve";
+      var initial = Array.from(String(label).trim())[0] || "Y";
+      accountEl.innerHTML = '<button type="button" class="chip" data-auth="menu" aria-haspopup="menu" aria-expanded="false" title="' + esc(label) + '">' +
+        '<span class="avatar" aria-hidden="true">' + esc(initial) + '</span><span class="chip-label">' + esc(label) + "</span>" +
+        '<svg class="chip-caret" viewBox="0 0 10 10" fill="none" aria-hidden="true"><path d="M2 3.8 5 6.8l3-3" stroke="#8FA0A3" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></svg></button>' +
+        '<div class="menu" role="menu" hidden><button type="button" role="menuitem" data-auth="account">Account</button>' +
+        '<button type="button" role="menuitem" class="danger" data-auth="signout">Sign out</button></div>';
+    } else {
+      accountEl.innerHTML = '<button type="button" class="btn btn-signin" data-auth="signin">Sign in</button>';
+    }
+  }
+
+  function setAuth(next) {
+    if (!next) return;
+    auth = next;
+    renderAuth();
+    if (next.error) toast(next.error);
+  }
+
+  function toggleMenu(open) {
+    var menu = accountEl.querySelector(".menu");
+    var chip = accountEl.querySelector(".chip");
+    if (!menu || !chip) return;
+    menu.hidden = !open;
+    chip.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+
+  accountEl.addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-auth]");
+    if (!btn) return;
+    var action = btn.getAttribute("data-auth");
+    if (action === "menu") {
+      toggleMenu(btn.getAttribute("aria-expanded") !== "true");
+      return;
+    }
+    toggleMenu(false);
+    var b = backend();
+    if (!b) return;
+    var fail = function (err) { toast(String(err)); };
+    if (action === "signin") {
+      setAuth({ status: "waiting" });
+      b.StartDeviceAuth().then(function (s) {
+        // Events may already have moved past this answer.
+        if (auth.status === "waiting") setAuth(s);
+      }).catch(function (err) { setAuth({ status: "guest" }); fail(err); });
+    } else if (action === "cancel") {
+      b.CancelDeviceAuth().then(setAuth).catch(fail);
+    } else if (action === "account") {
+      b.OpenAccount().catch(fail);
+    } else if (action === "signout") {
+      b.SignOut().then(function (s) { auth = s; renderAuth(); }).catch(fail);
+    }
+  });
+
+  document.addEventListener("click", function (ev) {
+    if (!accountEl.contains(ev.target)) toggleMenu(false);
+  });
+  document.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") toggleMenu(false);
+  });
+
   function boot() {
     if (window.runtime && window.runtime.EventsOn) {
       window.runtime.EventsOn("install:progress", onProgress);
+      window.runtime.EventsOn("auth:changed", setAuth);
     }
     if (backend()) {
+      renderAuth();
+      backend().GetAuth().then(setAuth).catch(function () {});
       refresh();
     } else {
       // Preview outside the launcher (used for visual checks).
@@ -180,6 +253,7 @@
         ]
       };
       render();
+      setAuth(window.__YUVE_PREVIEW_AUTH__ || { status: "guest" });
     }
   }
 
