@@ -444,5 +444,5 @@ button { font: inherit; color: inherit; }
 .move-status[hidden], .move-error[hidden] { display: none; }
 .move-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
 .move-error { margin: 14px 0 0; color: var(--danger, #e58a96); font-size: 13px; line-height: 1.45; text-align: center; }
-.move-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.move-actions { display: flex; justify-content: space-between; width: 100%; gap: 10px; margin-top: 20px; }
 .move-actions .btn { height: 38px; min-width: 104px; border-radius: 10px; }
