@@ -306,6 +306,22 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 	}
 	defer os.RemoveAll(work)
 
+	started := time.Now()
+	logf := func(format string, args ...any) {
+		fmt.Printf("[+%5.1fs] %s\n", time.Since(started).Seconds(), fmt.Sprintf(format, args...))
+	}
+	// Fetch uv and the managed Python while the release files download.
+	prefetchCtx, stopPrefetch := context.WithCancel(ctx)
+	prefetchDone := make(chan struct{})
+	go func() {
+		defer close(prefetchDone)
+		m.prefetchHarnessToolchain(prefetchCtx, logf)
+	}()
+	defer func() {
+		stopPrefetch()
+		<-prefetchDone
+	}()
+
 	guiFile := man.Artifacts.WindowsGUI.File
 	guiSHA := man.Artifacts.WindowsGUI.SHA256
 	guiSize := man.Artifacts.WindowsGUI.Size
@@ -322,34 +338,63 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 	known := guiSize > 0 && (rtFile == "" || rtSize > 0)
 
 	guiTmp := filepath.Join(work, guiFile)
-	if err := m.download(ctx, base+"/"+guiFile, guiTmp, guiSize, func(done, size int64) {
+	rtTmp := ""
+	if rtFile != "" {
+		rtTmp = filepath.Join(work, rtFile)
+	}
+	var progMu sync.Mutex
+	var guiDone, rtDone int64
+	report := func() {
 		t := total
 		if !known {
 			t = 0
 		}
-		e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(done, t), Downloaded: done, Total: t, Speed: -1})
-	}); err != nil {
-		return fmt.Errorf("could not download Yuve Harness: %w", err)
+		d := guiDone + rtDone
+		e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(d, t), Downloaded: d, Total: t, Speed: -1})
 	}
-
-	rtTmp := ""
-	if rtFile != "" {
-		rtTmp = filepath.Join(work, rtFile)
-		if err := m.download(ctx, base+"/"+rtFile, rtTmp, rtSize, func(done, size int64) {
-			t := total
-			if !known {
-				t = 0
+	var dlWG sync.WaitGroup
+	var guiErr, rtErr error
+	dlStart := time.Now()
+	dlWG.Add(1)
+	go func() {
+		defer dlWG.Done()
+		guiErr = m.downloadParallel(ctx, base+"/"+guiFile, guiTmp, guiSize, func(done, size int64) {
+			progMu.Lock()
+			if done > guiDone {
+				guiDone = done
 			}
-			e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadPct(guiSize+done, t), Downloaded: guiSize + done, Total: t, Speed: -1})
-		}); err != nil {
-			return fmt.Errorf("could not download Yuve Harness runtime: %w", err)
-		}
+			report()
+			progMu.Unlock()
+		})
+	}()
+	if rtTmp != "" {
+		dlWG.Add(1)
+		go func() {
+			defer dlWG.Done()
+			rtErr = m.downloadParallel(ctx, base+"/"+rtFile, rtTmp, rtSize, func(done, size int64) {
+				progMu.Lock()
+				if done > rtDone {
+					rtDone = done
+				}
+				report()
+				progMu.Unlock()
+			})
+		}()
 	}
+	dlWG.Wait()
+	if guiErr != nil {
+		return fmt.Errorf("could not download Yuve Harness: %w", guiErr)
+	}
+	if rtErr != nil {
+		return fmt.Errorf("could not download Yuve Harness runtime: %w", rtErr)
+	}
+	logf("timing: download %.1fs (%d bytes)", time.Since(dlStart).Seconds(), guiDone+rtDone)
 	if known {
 		e(Progress{ID: p.ID, Stage: StageDownloading, Percent: downloadEnd, Downloaded: total, Total: total, Speed: -1})
 	}
 
 	emit(e, p.ID, StageChecking, downloadEnd+2)
+	checkStart := time.Now()
 	if err := verifySHA256File(guiTmp, guiSHA); err != nil {
 		return err
 	}
@@ -359,6 +404,7 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 		}
 	}
 
+	logf("timing: checksum %.1fs", time.Since(checkStart).Seconds())
 	emit(e, p.ID, StageInstalling, downloadEnd+5)
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
@@ -383,6 +429,14 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 			args = append(args, "--runtime-sha256", rtSHA)
 		}
 	}
+	tp := time.Now()
+	select {
+	case <-prefetchDone:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	logf("timing: wait for toolchain prefetch %.1fs", time.Since(tp).Seconds())
+	rtStart := time.Now()
 	cmd := exec.CommandContext(ctx, exe, args...)
 	hideWindow(cmd)
 	stdout, err := cmd.StdoutPipe()
@@ -431,6 +485,7 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 			tail = tail[1:]
 		}
 		tailMu.Unlock()
+		logf("runtime: %s", line)
 	}
 	creepMu.Lock()
 	stopped = true
@@ -439,6 +494,7 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 	if err := cmd.Wait(); err != nil {
 		return fmt.Errorf("Yuve Harness runtime setup failed: %s", strings.Join(tail, " | "))
 	}
+	logf("timing: runtime init %.1fs", time.Since(rtStart).Seconds())
 
 	emit(e, p.ID, StageSettingUp, 93)
 	out, err := runVersion(ctx, exe)
@@ -458,6 +514,7 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 		return nil
 	})
 	emit(e, p.ID, StageSettingUp, 98)
+	logf("timing: total install %.1fs", time.Since(started).Seconds())
 	return err
 }
 

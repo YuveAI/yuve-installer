@@ -28,6 +28,8 @@ type App struct {
 
 	mu  sync.Mutex
 	cat *catalog.Catalog
+
+	updatedFrom string
 }
 
 // State is the full UI state.
@@ -36,6 +38,8 @@ type State struct {
 	Source         string                   `json:"source"`
 	Products       []installer.ProductState `json:"products"`
 	LauncherUpdate bool                     `json:"launcherUpdate,omitempty"`
+	UpdatedFrom    string                   `json:"updatedFrom,omitempty"`
+	UpdatedTo      string                   `json:"updatedTo,omitempty"`
 	Notice         *catalog.Notice          `json:"notice,omitempty"`
 }
 
@@ -83,8 +87,21 @@ func newApp() (*App, error) {
 	return a, nil
 }
 
+// selfUpdate installs a newer published launcher and relaunches it.
+func (a *App) selfUpdate() bool {
+	dir, err := config.Dir()
+	if err != nil {
+		return false
+	}
+	out := installer.SelfUpdate(context.Background(), a.manager.Client, launcherVersion, dir, nil)
+	return out.Updated
+}
+
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	if dir, err := config.Dir(); err == nil {
+		a.updatedFrom = installer.TakeUpdatedNotice(dir, launcherVersion)
+	}
 	go a.account.VerifySessionIfStale()
 	go a.manager.EnsureLauncherShortcut()
 }
@@ -136,8 +153,12 @@ func (a *App) GetState() (*State, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &State{InstallDir: cfg.InstallDir, Source: src, Products: products,
-		LauncherUpdate: c.NeedsNewerLauncher(launcherVersion), Notice: c.Notice}, nil
+	st := &State{InstallDir: cfg.InstallDir, Source: src, Products: products,
+		LauncherUpdate: c.NeedsNewerLauncher(launcherVersion), Notice: c.Notice}
+	if a.updatedFrom != "" {
+		st.UpdatedFrom, st.UpdatedTo = a.updatedFrom, launcherVersion
+	}
+	return st, nil
 }
 
 func (a *App) emit(p installer.Progress) {

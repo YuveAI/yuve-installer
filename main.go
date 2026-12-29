@@ -22,6 +22,10 @@ func main() {
 	if err != nil {
 		os.Exit(1)
 	}
+	if app.selfUpdate() {
+		// The updated launcher has been relaunched.
+		os.Exit(0)
+	}
 	width, height := initialWindowSize()
 	err = wails.Run(&options.App{
 		Title:            "Yuve Launcher",

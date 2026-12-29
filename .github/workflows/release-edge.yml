@@ -424,6 +424,126 @@ jobs:
           path: ${{ runner.temp }}/shots/
           if-no-files-found: warn
 
+      - name: Self-update from the previous launcher and from 1.0.0
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:RUNNER_TEMP 'release\YuveLauncher.exe'
+          $work = Join-Path $env:RUNNER_TEMP 'selfupdate'
+          $shotsDir = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force -Path $work, $shotsDir | Out-Null
+          $lver = (Select-String -Path version.go -Pattern '^var launcherVersion = "(.*)"$').Matches[0].Groups[1].Value
+          $next = Join-Path $work 'next.exe'
+          go build -trimpath -ldflags "-H windowsgui -X main.launcherVersion=9.9.9" -o $next .
+          if ($LASTEXITCODE -ne 0) { throw 'building the next launcher failed' }
+          $nextVer = (& $next --version | Out-String).Trim()
+          Write-Host "next build reports: $nextVer"
+          if ($nextVer -ne 'Yuve Launcher 9.9.9') { throw "ldflags version override failed: $nextVer" }
+          $nextSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $next).Hash.ToLowerInvariant()
+          $serve = Join-Path $work 'serve'
+          New-Item -ItemType Directory -Force -Path $serve | Out-Null
+          Copy-Item -LiteralPath $next -Destination (Join-Path $serve 'YuveLauncher.exe')
+          @{ version = '9.9.9'; file = 'YuveLauncher.exe'; sha256 = $nextSha; size = (Get-Item -LiteralPath $next).Length } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $serve 'manifest.json') -Encoding ascii
+          $bad = Join-Path $work 'bad'
+          New-Item -ItemType Directory -Force -Path $bad | Out-Null
+          Copy-Item -LiteralPath $next -Destination (Join-Path $bad 'YuveLauncher.exe')
+          @{ version = '9.9.9'; file = 'YuveLauncher.exe'; sha256 = ('0' * 64); size = (Get-Item -LiteralPath $next).Length } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $bad 'manifest.json') -Encoding ascii
+          $srv = Start-Process -FilePath python -ArgumentList @('-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', $work) -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $env:YUVE_LAUNCHER_UPDATE_ALLOW_LOCAL = '1'
+
+          function Get-Sha([string]$p) { (Get-FileHash -Algorithm SHA256 -LiteralPath $p).Hash.ToLowerInvariant() }
+          function Invoke-GuiUpdate([string]$label, [string]$source, [string]$manifest, [bool]$expectUpdate) {
+            $dir = Join-Path $work ($label -replace '[^a-z0-9]', '_')
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            $target = Join-Path $dir 'YuveLauncher.exe'
+            Copy-Item -LiteralPath $source -Destination $target
+            $before = Get-Sha $target
+            $env:YUVE_LAUNCHER_DATA = Join-Path $dir 'data'
+            $env:YUVE_LAUNCHER_MANIFEST_URL = $manifest
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $p = Start-Process -FilePath $target -PassThru
+            $updated = $false
+            for ($i = 0; $i -lt 90; $i++) {
+              Start-Sleep -Milliseconds 500
+              try { if ((Get-Sha $target) -eq $nextSha) { $updated = $true; break } } catch {}
+            }
+            if (-not $expectUpdate) { Start-Sleep -Seconds 8 }
+            $sw.Stop()
+            Start-Sleep -Seconds 4
+            $after = Get-Sha $target
+            $procs = @(Get-Process | Where-Object { $_.Path -eq $target })
+            Write-Host ("{0}: updated={1} after {2:n1}s, running instances={3}, sha {4} -> {5}" -f $label, $updated, $sw.Elapsed.TotalSeconds, $procs.Count, $before.Substring(0,12), $after.Substring(0,12))
+            $result = @{ updated = $updated; after = $after; before = $before; procs = $procs; target = $target; data = $env:YUVE_LAUNCHER_DATA; seconds = $sw.Elapsed.TotalSeconds }
+            return $result
+          }
+          function Stop-Launchers([string]$dir) {
+            Get-Process | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 1
+          }
+
+          try {
+            # 1. The new launcher updates itself to a newer published build.
+            $r = Invoke-GuiUpdate 'new-launcher' $exe 'http://127.0.0.1:8765/serve/manifest.json' $true
+            if (-not $r.updated) { throw 'the new launcher did not update itself' }
+            $v = (& $r.target --version | Out-String).Trim()
+            Write-Host "updated launcher reports: $v"
+            if ($v -ne 'Yuve Launcher 9.9.9') { throw "updated launcher reports $v" }
+            if ($r.procs.Count -lt 1) { throw 'the updated launcher is not running after the relaunch' }
+            $marker = Join-Path $r.data 'launcher-updated.json'
+            Start-Sleep -Seconds 2
+            Write-Host "update notice marker present before UI read: $(Test-Path -LiteralPath $marker)"
+            Add-Type -AssemblyName System.Drawing
+            if (-not ('WinCap2' -as [type])) {
+              Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class WinCap2 {
+            [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+            [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+          }
+          '@
+            }
+            $hwnd = [IntPtr]::Zero
+            for ($i = 0; $i -lt 40 -and $hwnd -eq [IntPtr]::Zero; $i++) {
+              foreach ($pr in @(Get-Process | Where-Object { $_.Path -eq $r.target })) { $pr.Refresh(); if ($pr.MainWindowHandle -ne [IntPtr]::Zero) { $hwnd = $pr.MainWindowHandle } }
+              if ($hwnd -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 500 }
+            }
+            if ($hwnd -ne [IntPtr]::Zero) {
+              Start-Sleep -Seconds 3
+              $rc = New-Object WinCap2+RECT
+              [void][WinCap2]::GetWindowRect($hwnd, [ref]$rc)
+              $bmp = New-Object Drawing.Bitmap ([Math]::Max(1, $rc.R - $rc.L)), ([Math]::Max(1, $rc.B - $rc.T))
+              $g = [Drawing.Graphics]::FromImage($bmp); $dc = $g.GetHdc(); [void][WinCap2]::PrintWindow($hwnd, $dc, 2); $g.ReleaseHdc($dc); $g.Dispose()
+              $bmp.Save((Join-Path $shotsDir 'self-update-notice.png'), [Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+              Write-Host 'Saved self-update-notice.png'
+            } else { Write-Host '::warning::updated launcher window not found for screenshot' }
+            Get-ChildItem -LiteralPath (Split-Path $r.target) | ForEach-Object { Write-Host "  leftover check: $($_.Name)" }
+            if (Test-Path -LiteralPath ($r.target + '.old')) { Write-Host '::warning::.old file was not cleaned up' }
+            Stop-Launchers $work
+
+            # 2. Wrong SHA-256 must leave the launcher untouched.
+            $r2 = Invoke-GuiUpdate 'bad-sha' $exe 'http://127.0.0.1:8765/bad/manifest.json' $false
+            if ($r2.after -ne $r2.before) { throw 'launcher was replaced although the SHA-256 did not match' }
+            Write-Host 'bad SHA-256 rejected, launcher unchanged'
+            Stop-Launchers $work
+
+            # 3. The deployed 1.0.0 against the same newer manifest.
+            $old = Join-Path $work 'YuveLauncher-1.0.0.exe'
+            Invoke-WebRequest -Uri 'https://yuve.dev/installer/YuveLauncher.exe' -OutFile $old
+            $oldVer = (& $old --version | Out-String).Trim()
+            Write-Host "published launcher reports: $oldVer"
+            $r3 = Invoke-GuiUpdate 'published-launcher' $old 'http://127.0.0.1:8765/serve/manifest.json' $false
+            if ($r3.after -eq $nextSha) { Write-Host 'published launcher updated itself' } else { Write-Host "published launcher ($oldVer) did NOT self-update; it stays on its own version" }
+            Stop-Launchers $work
+          } finally {
+            Stop-Launchers $work
+            if ($srv -and -not $srv.HasExited) { Stop-Process -Id $srv.Id -Force }
+            Remove-Item Env:YUVE_LAUNCHER_MANIFEST_URL -ErrorAction SilentlyContinue
+            Remove-Item Env:YUVE_LAUNCHER_UPDATE_ALLOW_LOCAL -ErrorAction SilentlyContinue
+          }
+
       - name: Stage release files
         id: sums
         shell: bash
@@ -442,9 +562,12 @@ jobs:
           done
           setup=$(sha256sum < "$out/YuveLauncher.exe" | cut -d' ' -f1)
           size=$(stat -c %s "$out/YuveLauncher.exe")
-          jq -n --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
+          lver=$(sed -n 's/^var launcherVersion = "\(.*\)"$/\1/p' version.go)
+          test -n "$lver"
+          echo "launcher version $lver"
+          jq -n --arg version "$lver" --arg commit "$GITHUB_SHA" --arg sha "$setup" --argjson size "$size" \
             --arg catalog "$(sha256sum < "$out/catalog.json" | cut -d' ' -f1)" \
-            '{name:"Yuve Launcher", version:"1.0.0", commit:$commit, file:"YuveLauncher.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
+            '{name:"Yuve Launcher", version:$version, commit:$commit, file:"YuveLauncher.exe", sha256:$sha, size:$size, catalog_sha256:$catalog}' > "$out/manifest.json"
           (cd "$out" && for f in YuveLauncher.exe catalog.json manifest.json icons/*; do printf "%s  %s\n" "$(sha256sum < "$f" | cut -d" " -f1)" "$f"; done > SHA256SUMS && sha256sum -c SHA256SUMS)
           echo "setup_sha256=$setup" >> "$GITHUB_OUTPUT"
           cat "$out/manifest.json"

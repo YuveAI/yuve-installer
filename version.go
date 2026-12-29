@@ -1,4 +1,5 @@
 package main
 
-// launcherVersion is the version of the launcher itself.
-const launcherVersion = "1.0.0"
+// launcherVersion is the version of the launcher itself. It can be overridden
+// at build time with -ldflags "-X main.launcherVersion=x.y.z".
+var launcherVersion = "1.1.0"

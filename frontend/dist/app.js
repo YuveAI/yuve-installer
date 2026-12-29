@@ -49,6 +49,7 @@
   var bannersEl = document.getElementById("banners");
   var failedIcons = {};
   var dismissedNotice = "";
+  var dismissedUpdated = false;
 
   function allowedUrl(u) {
     if (typeof u !== "string" || u.indexOf("https://yuve.dev/") !== 0 || u.length <= 17) return "";
@@ -104,6 +105,9 @@
     if (state.launcherUpdate) {
       items.push(banner("update", "Update available for Yuve Launcher", "download", "Download", false));
     }
+    if (state.updatedTo && !dismissedUpdated) {
+      items.push(banner("updated", "Yuve Launcher updated to " + state.updatedTo, "", "", true));
+    }
     var n = state.notice;
     var text = n && typeof n.text === "string" ? n.text.trim() : "";
     if (text && text !== dismissedNotice) {
@@ -118,7 +122,10 @@
     if (!btn) return;
     var action = btn.getAttribute("data-banner");
     var b = backend();
-    if (action === "dismiss") {
+    if (action === "dismiss" && btn.closest(".banner-updated")) {
+      dismissedUpdated = true;
+      renderBanners();
+    } else if (action === "dismiss") {
       dismissedNotice = String(state.notice.text).trim();
       renderBanners();
     } else if (b && action === "download") {
@@ -480,7 +487,7 @@
 
   var lastBanners = null;
   function render() {
-    var bannerKey = JSON.stringify([state.launcherUpdate || false, state.notice || null, dismissedNotice]);
+    var bannerKey = JSON.stringify([state.updatedTo || "", state.launcherUpdate || false, state.notice || null, dismissedNotice]);
     if (bannerKey !== lastBanners) {
       renderBanners();
       lastBanners = bannerKey;
