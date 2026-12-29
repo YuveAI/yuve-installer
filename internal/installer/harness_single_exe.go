@@ -1,6 +1,6 @@
 package installer
 
-// Rebuild marker: publish the single-exe launcher together with the catalog.
+// Rebuild marker: launcher 1.1.0 with self-update and faster cold installs.
 
 import (
 	"bufio"

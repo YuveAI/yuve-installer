@@ -346,7 +346,22 @@ jobs:
           if (Test-Path -LiteralPath $harnessDir) { throw 'harness directory still exists after uninstall' }
 
           # 4. Real 0.2.3 folder install, then launcher upgrade
-          $old = 'https://yuve.dev/releases/b02f2a5b1383989fed5b09b238e30fe1aa3da49d'
+          # The published 0.2.3 release was pruned from the edge, so the test serves
+          # the archived 0.2.3 release files from testdata on loopback.
+          $legacyDir = Join-Path $work 'legacy-0.2.3'
+          New-Item -ItemType Directory -Force -Path $legacyDir | Out-Null
+          foreach ($f in @('install.ps1', 'manifest.json', 'yuve-0.2.3-windows.zip', 'SHA256SUMS')) {
+            Copy-Item -LiteralPath (Join-Path 'testdata/harness-0.2.3' $f) -Destination (Join-Path $legacyDir $f)
+          }
+          $parts = Get-ChildItem -LiteralPath 'testdata/harness-0.2.3' -Filter 'Yuve-Harness-Desktop-Windows.zip.part*' | Sort-Object Name
+          $guiOut = [IO.File]::Create((Join-Path $legacyDir 'Yuve-Harness-Desktop-Windows.zip'))
+          foreach ($part in $parts) { $bytes = [IO.File]::ReadAllBytes($part.FullName); $guiOut.Write($bytes, 0, $bytes.Length) }
+          $guiOut.Close()
+          $guiSha = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $legacyDir 'Yuve-Harness-Desktop-Windows.zip')).Hash.ToLowerInvariant()
+          if ($guiSha -ne 'a580ad75e6fe3f2cc3477c4cd942df585846df93b615fb359bedd6d2c643b628') { throw "archived 0.2.3 GUI archive SHA-256 mismatch: $guiSha" }
+          $legacySrv = Start-Process -FilePath python -ArgumentList @('-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $legacyDir) -PassThru -WindowStyle Hidden
+          Start-Sleep -Seconds 2
+          $old = 'http://127.0.0.1:8766'
           $oldScript = Join-Path $work 'install-023.ps1'
           Invoke-WebRequest -Uri "$old/install.ps1" -OutFile $oldScript
           $env:YUVE_INSTALL_HOME = $harnessDir
