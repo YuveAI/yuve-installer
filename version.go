@@ -1,5 +1,5 @@
 package main
 
-// launcherVersion is the version of the launcher itself. It can be overridden
+// launcherVersion is the version of the launcher itself (1.1.0 adds self-update). It can be overridden
 // at build time with -ldflags "-X main.launcherVersion=x.y.z".
 var launcherVersion = "1.1.0"

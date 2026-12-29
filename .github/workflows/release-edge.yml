@@ -452,7 +452,16 @@ jobs:
           $next = Join-Path $work 'next.exe'
           go build -trimpath -ldflags "-H windowsgui -X main.launcherVersion=9.9.9" -o $next .
           if ($LASTEXITCODE -ne 0) { throw 'building the next launcher failed' }
-          $nextVer = (& $next --version | Out-String).Trim()
+          function Get-LauncherVersion([string]$path) {
+            $vl = Join-Path $work 'version.txt'
+            Remove-Item -LiteralPath $vl -Force -ErrorAction SilentlyContinue
+            $env:YUVE_SETUP_LOG = $vl
+            $vp = Start-Process -FilePath $path -ArgumentList '--version' -Wait -PassThru
+            Remove-Item Env:YUVE_SETUP_LOG -ErrorAction SilentlyContinue
+            if (-not (Test-Path -LiteralPath $vl)) { return '' }
+            return (Get-Content -LiteralPath $vl -Raw).Trim()
+          }
+          $nextVer = Get-LauncherVersion $next
           Write-Host "next build reports: $nextVer"
           if ($nextVer -ne 'Yuve Launcher 9.9.9') { throw "ldflags version override failed: $nextVer" }
           $nextSha = (Get-FileHash -Algorithm SHA256 -LiteralPath $next).Hash.ToLowerInvariant()
@@ -502,7 +511,7 @@ jobs:
             # 1. The new launcher updates itself to a newer published build.
             $r = Invoke-GuiUpdate 'new-launcher' $exe 'http://127.0.0.1:8765/serve/manifest.json' $true
             if (-not $r.updated) { throw 'the new launcher did not update itself' }
-            $v = (& $r.target --version | Out-String).Trim()
+            $v = Get-LauncherVersion $r.target
             Write-Host "updated launcher reports: $v"
             if ($v -ne 'Yuve Launcher 9.9.9') { throw "updated launcher reports $v" }
             if ($r.procs.Count -lt 1) { throw 'the updated launcher is not running after the relaunch' }
@@ -548,7 +557,7 @@ jobs:
             # 3. The deployed 1.0.0 against the same newer manifest.
             $old = Join-Path $work 'YuveLauncher-1.0.0.exe'
             Invoke-WebRequest -Uri 'https://yuve.dev/installer/YuveLauncher.exe' -OutFile $old
-            $oldVer = (& $old --version | Out-String).Trim()
+            $oldVer = Get-LauncherVersion $old
             Write-Host "published launcher reports: $oldVer"
             $r3 = Invoke-GuiUpdate 'published-launcher' $old 'http://127.0.0.1:8765/serve/manifest.json' $false
             if ($r3.after -eq $nextSha) { Write-Host 'published launcher updated itself' } else { Write-Host "published launcher ($oldVer) did NOT self-update; it stays on its own version" }
