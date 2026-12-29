@@ -569,6 +569,13 @@ jobs:
             Remove-Item Env:YUVE_LAUNCHER_UPDATE_ALLOW_LOCAL -ErrorAction SilentlyContinue
           }
 
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: self-update-shots
+          path: ${{ runner.temp }}/shots/self-update-notice.png
+          if-no-files-found: warn
+
       - name: Stage release files
         id: sums
         shell: bash
