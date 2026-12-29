@@ -91,9 +91,13 @@ func consoleExePath(dir string, p catalog.Product) string {
 
 // migrateLegacyHarnessDir removes old folder-based Harness files (gui/, install/,
 // bin/, shortcut.ico, etc.) inside dest so only Yuve Harness.exe remains.
-// It NEVER touches %USERPROFILE%\.yuve user data.
+// The previous launcher installed the 0.2.x runtime with YUVE_HOME=dest, so dest
+// can also hold the user's config, memories, sessions and other home data.
+// That data is moved into %USERPROFILE%\.yuve, which the single exe uses.
+// Existing files in ~/.yuve are kept; a conflicting legacy copy is stored under
+// ~/.yuve/legacy-harness-home instead of being deleted. ~/.yuve/gui is removed.
 func migrateLegacyHarnessDir(dest string) {
-	legacyItems := []string{"gui", "install", "bin", shortcutIconFile, ".archive.sha256"}
+	legacyItems := []string{"gui", "install", "bin", "venv", shortcutIconFile, ".archive.sha256"}
 	for _, name := range legacyItems {
 		target := filepath.Join(dest, name)
 		if exists(target) {
@@ -101,13 +105,148 @@ func migrateLegacyHarnessDir(dest string) {
 		}
 	}
 	removeFromUserPath(filepath.Join(dest, "bin"))
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		legacyHomeGUI := filepath.Join(home, ".yuve", "gui")
-		if exists(legacyHomeGUI) {
-			stopProcesses(legacyHomeGUI)
-			_ = removeAllRetry(legacyHomeGUI)
-		}
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return
 	}
+	userHome := filepath.Join(home, ".yuve")
+	legacyHomeGUI := filepath.Join(userHome, "gui")
+	if exists(legacyHomeGUI) {
+		stopProcesses(legacyHomeGUI)
+		_ = removeAllRetry(legacyHomeGUI)
+	}
+	if samePath(dest, userHome) || isInside(dest, userHome) {
+		return
+	}
+	relocateLegacyHarnessHome(dest, userHome)
+}
+
+func relocateLegacyHarnessHome(dest, userHome string) {
+	entries, err := os.ReadDir(dest)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if strings.EqualFold(name, "Yuve Harness.exe") {
+			continue
+		}
+		if strings.HasPrefix(name, ".work.") || strings.HasPrefix(name, ".yuve-download-") {
+			_ = removeAllRetry(filepath.Join(dest, name))
+			continue
+		}
+		if err := os.MkdirAll(userHome, 0o755); err != nil {
+			return
+		}
+		moveLegacyEntry(filepath.Join(dest, name), filepath.Join(userHome, name), userHome, name)
+	}
+}
+
+func moveLegacyEntry(src, dst, userHome, rel string) {
+	srcInfo, err := os.Lstat(src)
+	if err != nil {
+		return
+	}
+	dstInfo, err := os.Lstat(dst)
+	if os.IsNotExist(err) {
+		placeLegacyPath(src, dst)
+		return
+	}
+	if err != nil {
+		return
+	}
+	if srcInfo.IsDir() && dstInfo.IsDir() {
+		children, readErr := os.ReadDir(src)
+		if readErr != nil {
+			return
+		}
+		for _, c := range children {
+			moveLegacyEntry(filepath.Join(src, c.Name()), filepath.Join(dst, c.Name()), userHome, filepath.Join(rel, c.Name()))
+		}
+		_ = os.Remove(src)
+		return
+	}
+	if !srcInfo.IsDir() && !dstInfo.IsDir() && filesEqual(src, dst) {
+		_ = os.Remove(src)
+		return
+	}
+	backup := filepath.Join(userHome, "legacy-harness-home", rel)
+	if err := os.MkdirAll(filepath.Dir(backup), 0o755); err != nil {
+		return
+	}
+	if exists(backup) {
+		backup += ".migrated"
+	}
+	placeLegacyPath(src, backup)
+}
+
+func placeLegacyPath(src, dst string) {
+	if err := os.Rename(src, dst); err == nil {
+		return
+	}
+	if err := copyPath(src, dst); err == nil {
+		_ = removeAllRetry(src)
+	}
+}
+
+func copyPath(src, dst string) error {
+	info, err := os.Lstat(src)
+	if err != nil {
+		return err
+	}
+	if info.IsDir() {
+		if err := os.MkdirAll(dst, 0o755); err != nil {
+			return err
+		}
+		entries, err := os.ReadDir(src)
+		if err != nil {
+			return err
+		}
+		for _, e := range entries {
+			if err := copyPath(filepath.Join(src, e.Name()), filepath.Join(dst, e.Name())); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, info.Mode())
+	if err != nil {
+		return err
+	}
+	_, copyErr := io.Copy(out, in)
+	closeErr := out.Close()
+	if copyErr != nil {
+		return copyErr
+	}
+	return closeErr
+}
+
+func filesEqual(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	if err != nil || ai.Size() != bi.Size() {
+		return false
+	}
+	ab, err := os.ReadFile(a)
+	if err != nil {
+		return false
+	}
+	bb, err := os.ReadFile(b)
+	if err != nil {
+		return false
+	}
+	return string(ab) == string(bb)
 }
 
 func cleanupHarnessHiddenRuntime() {

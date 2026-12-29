@@ -358,6 +358,8 @@ jobs:
           $before = @(Get-ChildItem -LiteralPath $harnessDir -Force | ForEach-Object { $_.Name })
           Write-Host "0.2.3 folder listing: $($before -join ', ')"
           if (-not (Test-Path -LiteralPath (Join-Path $harnessDir 'gui\Yuve Harness.exe'))) { throw '0.2.3 install did not create gui/Yuve Harness.exe' }
+          New-Item -ItemType Directory -Force -Path (Join-Path $harnessDir 'memories') | Out-Null
+          Set-Content -LiteralPath (Join-Path $harnessDir 'memories\legacy-marker.txt') -Value 'legacy-user-data'
           New-Item -ItemType Directory -Force -Path $shared | Out-Null
           $memFile = Join-Path $shared 'MEMORY.md'
           Set-Content -LiteralPath $memFile -Value 'keep-user-memory-intact'
@@ -370,6 +372,14 @@ jobs:
           if ($sw.Elapsed.TotalSeconds -gt 60) { throw ("upgrade took {0:n1}s, exceeding 60s limit" -f $sw.Elapsed.TotalSeconds) }
           Assert-SingleExe $harnessDir
           if ((Get-Content -LiteralPath $memFile -Raw).Trim() -ne 'keep-user-memory-intact') { throw 'Migration touched ~/.yuve/MEMORY.md!' }
+          $movedMarker = Join-Path $shared 'memories\legacy-marker.txt'
+          $backupMarker = Join-Path $shared 'legacy-harness-home\memories\legacy-marker.txt'
+          $markerOk = $false
+          foreach ($candidate in @($movedMarker, $backupMarker)) {
+            if ((Test-Path -LiteralPath $candidate) -and ((Get-Content -LiteralPath $candidate -Raw).Trim() -eq 'legacy-user-data')) { $markerOk = $true }
+          }
+          if (-not $markerOk) { throw 'Legacy harness home data was not migrated into ~/.yuve' }
+          Write-Host 'legacy harness home data migrated into ~/.yuve'
           & $yuve --version
           if ($LASTEXITCODE -ne 0) { throw "yuve --version after upgrade exited with $LASTEXITCODE" }
           $sc = (New-Object -ComObject WScript.Shell).CreateShortcut($lnk)
