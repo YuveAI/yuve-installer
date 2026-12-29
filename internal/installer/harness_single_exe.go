@@ -1,5 +1,7 @@
 package installer
 
+// Rebuild marker: publish the single-exe launcher together with the catalog.
+
 import (
 	"bufio"
 	"context"
