@@ -333,7 +333,8 @@ jobs:
           } else { Write-Host 'config.yaml missing' }
           $status = (& $yuve status 2>&1 | ForEach-Object { "$_" }) -join [Environment]::NewLine
           Write-Host $status
-          $py = Join-Path $env:LOCALAPPDATA 'Yuve\harness-runtime\0.3.0\venv\Scripts\python.exe'
+          $hv = (Invoke-RestMethod -Uri 'https://yuve.dev/releases/latest/manifest.json').version
+          $py = Join-Path $env:LOCALAPPDATA ('Yuve\harness-runtime\' + $hv + '\venv\Scripts\python.exe')
           $probe = & $py -c "from omnis_cli.yuve_launcher_auth import current_api_key, resolve; k=current_api_key(); print('key_present=' + str(bool(k))); print('resolve=' + str(resolve()))"
           Write-Host "launcher auth probe: $($probe -join ' | ')"
           if (($probe -join ' ') -notmatch 'key_present=True') { throw 'installed runtime did not read the launcher sign-in' }
