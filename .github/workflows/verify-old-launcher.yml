@@ -1,0 +1,51 @@
+name: verify-old-launcher
+
+on:
+  push:
+    branches: [verify/old-launcher-install-ps1]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download previous Yuve Launcher
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP\old" | Out-Null
+          gh run download 52402171235 -R ${{ github.repository }} -n yuve-installer-release -D "$env:RUNNER_TEMP\old"
+          if ($LASTEXITCODE -ne 0) { throw 'could not download previous launcher' }
+          Get-ChildItem "$env:RUNNER_TEMP\old" | ForEach-Object Name
+      - name: Install through previous Yuve Launcher
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Get-ChildItem "$env:RUNNER_TEMP\old" -Recurse -Filter YuveLauncher.exe | Select-Object -First 1).FullName
+          if (-not $exe) { throw 'previous launcher missing' }
+          $env:YUVE_LAUNCHER_DATA = Join-Path $env:RUNNER_TEMP 'launcher-data'
+          $env:YUVE_SETUP_LOG = Join-Path $env:RUNNER_TEMP 'launcher.log'
+          $dir = Join-Path $env:LOCALAPPDATA 'Yuve'
+          $sw = [Diagnostics.Stopwatch]::StartNew()
+          $p = Start-Process -FilePath $exe -ArgumentList @('--install','yuve-harness','--silent') -Wait -PassThru
+          $sw.Stop()
+          if (Test-Path $env:YUVE_SETUP_LOG) { Get-Content $env:YUVE_SETUP_LOG | Write-Host }
+          Write-Host ("old launcher install exit code: {0}, elapsed: {1:n1}s" -f $p.ExitCode, $sw.Elapsed.TotalSeconds)
+          if ($p.ExitCode -ne 0) { throw "previous launcher exited with $($p.ExitCode)" }
+          $dest = Join-Path $dir 'harness'
+          $items = @(Get-ChildItem -LiteralPath $dest -Force | ForEach-Object Name)
+          Write-Host "install folder listing: $($items -join ', ')"
+          if ($items.Count -ne 1 -or $items[0] -ne 'Yuve Harness.exe') { throw 'expected only Yuve Harness.exe' }
+          $catalog = Invoke-RestMethod https://yuve.dev/installer/catalog.json
+          $product = $catalog.products | Where-Object id -eq 'yuve-harness'
+          $manifest = Invoke-RestMethod $product.manifest
+          $hash = (Get-FileHash (Join-Path $dest 'Yuve Harness.exe') -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne $manifest.artifacts.windows_gui.sha256) { throw 'installed executable differs from latest release' }
+          & (Join-Path $env:LOCALAPPDATA 'Yuve\bin\yuve.cmd') --version
+          if ($LASTEXITCODE -ne 0) { throw 'yuve.cmd --version failed' }
+          Get-Content (Join-Path $env:YUVE_LAUNCHER_DATA 'launcher.json') | Write-Host
