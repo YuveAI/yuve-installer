@@ -20,10 +20,10 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	if err != nil {
 		return err
 	}
-	dest := productDir(cfg, p)
+	dest := legacyHarnessDir(cfg, p)
 	emit(e, p.ID, StageDownloading, 3)
 	if man, ok := m.tryFetchSingleExeManifest(ctx, p.Manifest); ok {
-		return m.installHarnessSingleExe(ctx, p, e, cfg, dest, man)
+		return m.installHarnessSingleExe(ctx, p, e, cfg, cfg.InstallDir, man)
 	}
 	if err := os.MkdirAll(cfg.InstallDir, 0o755); err != nil {
 		return fmt.Errorf("cannot create the install folder: %w", err)
@@ -229,7 +229,10 @@ func (m *Manager) installHarness(ctx context.Context, p catalog.Product, e Emit)
 	}
 
 	emit(e, p.ID, StageSettingUp, 92)
-	exe := exePath(dest, p)
+	exe := resolvedExePath(dest, p)
+	if !exists(exe) {
+		exe = resolvedExePath(cfg.InstallDir, p)
+	}
 	if !exists(exe) {
 		return fmt.Errorf("Yuve Harness was not found at %s after installation", exe)
 	}

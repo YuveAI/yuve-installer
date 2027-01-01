@@ -67,16 +67,82 @@ func harnessRuntimeDir() string {
 	return filepath.Join(harnessLocalRoot(), "harness-runtime")
 }
 
+func harnessExeName(p catalog.Product) string {
+	name := filepath.Base(filepath.FromSlash(strings.TrimSpace(p.Executable)))
+	if name == "" || name == "." || name == string(filepath.Separator) {
+		return "Yuve Harness.exe"
+	}
+	return name
+}
+
 func resolvedExePath(dir string, p catalog.Product) string {
-	primary := exePath(dir, p)
-	if exists(primary) || p.Kind != "harness" {
-		return primary
+	if p.Kind != "harness" {
+		return exePath(dir, p)
 	}
-	legacy := filepath.Join(dir, "gui", "Yuve Harness.exe")
-	if exists(legacy) {
-		return legacy
+	legacyName := strings.TrimSpace(p.InstallSubdir)
+	if legacyName == "" {
+		legacyName = "harness"
 	}
-	return primary
+	candidates := []string{
+		filepath.Join(dir, harnessExeName(p)),
+		exePath(dir, p),
+		filepath.Join(dir, "gui", "Yuve Harness.exe"),
+		filepath.Join(dir, filepath.FromSlash(legacyName), harnessExeName(p)),
+		filepath.Join(dir, filepath.FromSlash(legacyName), "gui", "Yuve Harness.exe"),
+	}
+	if p.Executable != "" {
+		candidates = append(candidates, filepath.Join(dir, filepath.FromSlash(legacyName), filepath.FromSlash(p.Executable)))
+	}
+	seen := map[string]bool{}
+	for _, candidate := range candidates {
+		key := strings.ToLower(filepath.Clean(candidate))
+		if candidate == "" || seen[key] {
+			continue
+		}
+		seen[key] = true
+		if exists(candidate) {
+			return candidate
+		}
+	}
+	return filepath.Join(dir, harnessExeName(p))
+}
+
+// liftHarnessExecutable removes a Harness executable left in the old harness
+// folder after the current executable has been placed in the install folder.
+func liftHarnessExecutable(installDir, legacyDir string, p catalog.Product) error {
+	if !exists(legacyDir) || samePath(legacyDir, installDir) {
+		return nil
+	}
+	rootExe := filepath.Join(installDir, harnessExeName(p))
+	if !exists(rootExe) {
+		legacyExe := resolvedExePath(legacyDir, p)
+		if exists(legacyExe) {
+			stopExecutable(legacyExe)
+			if err := replaceFile(legacyExe, rootExe); err != nil {
+				return err
+			}
+		}
+	}
+	for _, leftover := range []string{
+		filepath.Join(legacyDir, harnessExeName(p)),
+		filepath.Join(legacyDir, "gui", "Yuve Harness.exe"),
+	} {
+		if exists(leftover) && !samePath(leftover, rootExe) {
+			stopExecutable(leftover)
+			_ = os.Remove(leftover)
+		}
+	}
+	entries, err := os.ReadDir(legacyDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	if len(entries) == 0 {
+		_ = os.Remove(legacyDir)
+	}
+	return nil
 }
 
 func consoleExePath(dir string, p catalog.Product) string {
@@ -409,15 +475,19 @@ func (m *Manager) installHarnessSingleExe(ctx context.Context, p catalog.Product
 	if err := os.MkdirAll(dest, 0o755); err != nil {
 		return err
 	}
-	stopProcesses(dest)
-	migrateLegacyHarnessDir(dest)
-
-	exe := exePath(dest, p)
-	if err := os.MkdirAll(filepath.Dir(exe), 0o755); err != nil {
-		return err
+	legacy := legacyHarnessDir(cfg, p)
+	stopExecutable(filepath.Join(dest, harnessExeName(p)))
+	if !samePath(legacy, dest) {
+		stopProcesses(legacy)
+		migrateLegacyHarnessDir(legacy)
 	}
+
+	exe := filepath.Join(dest, harnessExeName(p))
 	if err := replaceFile(guiTmp, exe); err != nil {
 		return fmt.Errorf("could not place Yuve Harness.exe: %w", err)
+	}
+	if err := liftHarnessExecutable(dest, legacy, p); err != nil {
+		return fmt.Errorf("could not move Yuve Harness.exe into the install folder: %w", err)
 	}
 
 	// Unpack hidden Python runtime into %LOCALAPPDATA%\Yuve\harness-runtime\<ver>

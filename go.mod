@@ -3,6 +3,7 @@ module github.com/YuveAI/yuve-installer
 go 1.27.3
 
 require (
+	github.com/getlantern/systray v1.2.2
 	github.com/wailsapp/wails/v2 v2.17.5
 	golang.org/x/sys v0.48.0
 )

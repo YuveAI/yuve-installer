@@ -31,7 +31,7 @@ The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/cat
 - The launcher loads `https://yuve.dev/installer/catalog.json`, keeps the last good copy, and falls back to the catalog embedded at build time.
 - The chosen install folder and installed versions are stored in `%APPDATA%\Yuve\launcher.json`. The default folder is `%LOCALAPPDATA%\Yuve`.
 - Yuve Desktop is downloaded, checked against the SHA-256 in `latest.json`, unpacked and swapped into `<install folder>\desktop` atomically. A Start Menu shortcut is created.
-- Yuve Harness is installed with the official `install.ps1` into `<install folder>\harness` and checked with `yuve --version`. A Start Menu shortcut opens it in a console.
+- Yuve Harness is installed as `Yuve Harness.exe` directly in the install folder, next to `YuveLauncher.exe`, and checked with `--version`. A Start Menu shortcut opens it. An older `<install folder>\harness` layout is still recognized and is lifted into the install folder on the next Harness install or update.
 - Downloads are verified before anything already installed is replaced, so a failed update leaves the previous version in place.
 
 ## Catalog options

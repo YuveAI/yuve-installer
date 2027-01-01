@@ -39,6 +39,10 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
 		OnDomReady:       showWindow,
+		OnBeforeClose: func(ctx context.Context) bool {
+			// Return true if the app is not quitting, to prevent the window from closing.
+			return !app.isQuitting()
+		},
 		OnShutdown:       func(context.Context) { app.account.Cancel() },
 		Bind:             []interface{}{app},
 		Windows: &windows.Options{

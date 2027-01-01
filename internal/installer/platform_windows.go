@@ -87,6 +87,15 @@ func stopProcesses(dir string) {
 	_, _ = runHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
 }
 
+func stopExecutable(exe string) {
+	abs, err := filepath.Abs(exe)
+	if err != nil {
+		return
+	}
+	script := fmt.Sprintf("Get-Process | Where-Object { $_.Path -and $_.Path.Equals(%s, [System.StringComparison]::OrdinalIgnoreCase) } | Stop-Process -Force -ErrorAction SilentlyContinue", psQuote(abs))
+	_, _ = runHidden("powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script)
+}
+
 func removeFromUserPath(bin string) {
 	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {

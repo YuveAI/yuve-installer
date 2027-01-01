@@ -42,6 +42,35 @@ func TestResolvedExePathAndConsoleExePath(t *testing.T) {
 	if got := resolvedExePath(dest, p); got != legacy {
 		t.Fatalf("expected legacy path %s, got %s", legacy, got)
 	}
+	install := t.TempDir()
+	nested := filepath.Join(install, "harness", "Yuve Harness.exe")
+	if err := os.MkdirAll(filepath.Dir(nested), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(nested, []byte("MZ"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p.InstallSubdir = "harness"
+	if got := resolvedExePath(install, p); got != nested {
+		t.Fatalf("expected nested harness exe %s, got %s", nested, got)
+	}
+	rootExe := filepath.Join(install, "Yuve Harness.exe")
+	if err := os.WriteFile(rootExe, []byte("MZ-new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := resolvedExePath(install, p); got != rootExe {
+		t.Fatalf("expected root harness exe %s, got %s", rootExe, got)
+	}
+	if err := liftHarnessExecutable(install, filepath.Join(install, "harness"), p); err != nil {
+		t.Fatal(err)
+	}
+	if exists(nested) || exists(filepath.Join(install, "harness")) {
+		t.Fatal("legacy harness folder was left behind")
+	}
+	got, err := os.ReadFile(rootExe)
+	if err != nil || string(got) != "MZ-new" {
+		t.Fatalf("root executable changed: %q %v", got, err)
+	}
 	binDir := t.TempDir()
 	t.Setenv("YUVE_BIN_DIR", binDir)
 	globalShim := filepath.Join(binDir, "yuve.cmd")

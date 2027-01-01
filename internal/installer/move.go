@@ -32,14 +32,15 @@ type FolderPlan struct {
 }
 
 type moveItem struct {
-	id      string
-	product catalog.Product
-	known   bool
-	rec     config.Installed
-	src     string
-	dst     string
-	copied  bool // destination is a copy; the source is removed after the commit
-	done    bool // files are at dst
+	id          string
+	product     catalog.Product
+	known       bool
+	rec         config.Installed
+	src         string
+	dst         string
+	harnessFile string // set when Harness is a single executable in the install folder
+	copied      bool   // destination is a copy; the source is removed after the commit
+	done        bool   // files are at dst
 }
 
 func samePath(a, b string) bool {
@@ -78,7 +79,16 @@ func productSource(cfg *config.Config, id string, rec config.Installed, products
 			if rec.Path != "" && !exists(exePath(dir, p)) && exists(rec.Path) {
 				dir = rec.Path
 			}
-			return dir, p, true, exists(exePath(dir, p))
+			if p.Kind == "harness" {
+				if exe := resolvedExePath(cfg.InstallDir, p); exists(exe) && samePath(filepath.Dir(exe), cfg.InstallDir) {
+					return cfg.InstallDir, p, true, true
+				}
+				legacy := legacyHarnessDir(cfg, p)
+				if exists(resolvedExePath(legacy, p)) {
+					return legacy, p, true, true
+				}
+			}
+			return dir, p, true, exists(resolvedExePath(dir, p))
 		}
 	}
 	if rec.Path != "" {
@@ -150,6 +160,9 @@ func validateTarget(cfg *config.Config, target string, products []catalog.Produc
 }
 
 func movedPath(cfg *config.Config, target, id string, rec config.Installed, p catalog.Product, known bool, src string) string {
+	if known && p.Kind == "harness" && samePath(src, cfg.InstallDir) {
+		return target
+	}
 	if known && p.InstallSubdir != "" {
 		return filepath.Join(target, filepath.FromSlash(p.InstallSubdir))
 	}
@@ -237,8 +250,12 @@ func (m *Manager) moveInstalled(ctx context.Context, target string, products []c
 		if !ok {
 			continue
 		}
-		items = append(items, &moveItem{id: id, product: p, known: known, rec: rec, src: src,
-			dst: movedPath(cfg, target, id, rec, p, known, src)})
+		item := &moveItem{id: id, product: p, known: known, rec: rec, src: src,
+			dst: movedPath(cfg, target, id, rec, p, known, src)}
+		if p.Kind == "harness" && samePath(src, cfg.InstallDir) {
+			item.harnessFile = resolvedExePath(src, p)
+		}
+		items = append(items, item)
 	}
 
 	rollback := func() {
@@ -249,6 +266,15 @@ func (m *Manager) moveInstalled(ctx context.Context, target string, products []c
 			}
 			if it.product.Kind == "harness" {
 				_ = rewritePaths(it.dst, it.dst, it.src)
+			}
+			if it.harnessFile != "" {
+				moved := filepath.Join(it.dst, filepath.Base(it.harnessFile))
+				if it.copied {
+					_ = os.Remove(moved)
+					continue
+				}
+				_ = os.Rename(moved, it.harnessFile)
+				continue
 			}
 			if it.copied {
 				_ = os.RemoveAll(it.dst)
@@ -261,6 +287,28 @@ func (m *Manager) moveInstalled(ctx context.Context, target string, products []c
 	}
 
 	for _, it := range items {
+		if it.harnessFile != "" {
+			if err := probeMovableFn(it.harnessFile); err != nil {
+				rollback()
+				return moveError(err)
+			}
+			if err := os.MkdirAll(it.dst, 0o755); err != nil {
+				rollback()
+				return fmt.Errorf("cannot use this folder: %w", err)
+			}
+			dstExe := filepath.Join(it.dst, filepath.Base(it.harnessFile))
+			if exists(dstExe) {
+				rollback()
+				return fmt.Errorf("%s already exists; choose an empty folder", dstExe)
+			}
+			copied, err := moveTree(it.harnessFile, dstExe)
+			if err != nil {
+				rollback()
+				return moveError(err)
+			}
+			it.copied, it.done = copied, true
+			continue
+		}
 		if err := probeMovableFn(it.src); err != nil {
 			rollback()
 			return moveError(err)
@@ -306,9 +354,13 @@ func (m *Manager) moveInstalled(ctx context.Context, target string, products []c
 
 	for _, it := range items {
 		if it.copied {
-			_ = removeAllRetry(it.src)
+			if it.harnessFile != "" {
+				_ = os.Remove(it.harnessFile)
+			} else {
+				_ = removeAllRetry(it.src)
+			}
 		}
-		if it.product.Kind == "harness" {
+		if it.product.Kind == "harness" && it.harnessFile == "" {
 			replaceInUserPath(filepath.Join(it.src, "bin"), filepath.Join(it.dst, "bin"))
 		}
 		if it.known {
@@ -324,7 +376,7 @@ func (m *Manager) refreshShortcut(ctx context.Context, it *moveItem) {
 	if name == "" || !catalog.SafeShortcutName(name) {
 		return
 	}
-	exe := exePath(it.dst, it.product)
+	exe := resolvedExePath(it.dst, it.product)
 	icon := exe + ",0"
 	if ico := filepath.Join(it.dst, shortcutIconFile); exists(ico) {
 		icon = ico + ",0"

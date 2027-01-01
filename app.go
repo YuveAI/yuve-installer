@@ -104,6 +104,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	go a.account.VerifySessionIfStale()
 	go a.manager.EnsureLauncherShortcut()
+	a.setupSystemTray(ctx)
 }
 
 func (a *App) catalog(ctx context.Context, refresh bool) (*catalog.Catalog, string, error) {

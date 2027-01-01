@@ -98,7 +98,19 @@ func (m *Manager) unlock(id string) {
 }
 
 func productDir(cfg *config.Config, p catalog.Product) string {
+	// The single-file Harness executable sits in the install folder itself, next to the launcher.
+	if p.Kind == "harness" {
+		return cfg.InstallDir
+	}
 	return filepath.Join(cfg.InstallDir, filepath.FromSlash(p.InstallSubdir))
+}
+
+func legacyHarnessDir(cfg *config.Config, p catalog.Product) string {
+	sub := strings.TrimSpace(p.InstallSubdir)
+	if sub == "" {
+		sub = "harness"
+	}
+	return filepath.Join(cfg.InstallDir, filepath.FromSlash(sub))
 }
 
 func exePath(dir string, p catalog.Product) string {
@@ -426,7 +438,7 @@ func (m *Manager) Launch(p catalog.Product) error {
 	if _, ok := cfg.Products[p.ID]; !ok || !exists(exe) {
 		return fmt.Errorf("%s is not installed", p.Name)
 	}
-	return launch(p, dir, exe)
+	return launch(p, filepath.Dir(exe), exe)
 }
 
 // Uninstall removes a product installed by the launcher.
@@ -446,22 +458,44 @@ func (m *Manager) uninstall(ctx context.Context, p catalog.Product, e Emit) erro
 	}
 	dir := productDir(cfg, p)
 	emit(e, p.ID, StageRemoving, 10)
-	stopProcesses(dir)
 	switch p.Kind {
 	case "desktop":
+		stopProcesses(dir)
 		deleteShortcut(installedShortcut(cfg.Products[p.ID], p))
 	case "harness":
+		legacy := legacyHarnessDir(cfg, p)
+		stopExecutable(resolvedExePath(dir, p))
+		if !samePath(legacy, dir) {
+			stopProcesses(legacy)
+		}
 		if name := installedShortcut(cfg.Products[p.ID], p); name != "" {
 			deleteShortcut(name)
 		}
-		removeFromUserPath(filepath.Join(dir, "bin"))
+		removeFromUserPath(filepath.Join(legacy, "bin"))
 		cleanupHarnessHiddenRuntime()
 	}
 	if p.Kind == "harness" || p.ShortcutIconURL != "" {
 		_ = os.Remove(filepath.Join(dir, shortcutIconFile))
+		if p.Kind == "harness" {
+			_ = os.Remove(filepath.Join(legacyHarnessDir(cfg, p), shortcutIconFile))
+		}
 	}
 	emit(e, p.ID, StageRemoving, 40)
-	if err := removeAllRetry(dir); err != nil {
+	if p.Kind == "harness" {
+		exe := resolvedExePath(dir, p)
+		if exists(exe) && samePath(filepath.Dir(exe), dir) {
+			stopExecutable(exe)
+			if err := os.Remove(exe); err != nil && !os.IsNotExist(err) {
+				return fmt.Errorf("could not remove %s: %w", exe, err)
+			}
+		}
+		legacy := legacyHarnessDir(cfg, p)
+		if !samePath(legacy, dir) && exists(legacy) {
+			if err := removeAllRetry(legacy); err != nil {
+				return fmt.Errorf("could not remove %s: %w", legacy, err)
+			}
+		}
+	} else if err := removeAllRetry(dir); err != nil {
 		return fmt.Errorf("could not remove %s: %w", dir, err)
 	}
 	emit(e, p.ID, StageRemoving, 90)
