@@ -75,24 +75,24 @@ jobs:
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/release"
           rebuilt=1
+          published=""
+          if manifest=$(curl -fsSL --max-time 30 https://yuve.dev/installer/manifest.json); then
+            published=$(printf '%s' "$manifest" | sed -n 's/.*"commit"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)
+          fi
           if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ] && [ "$FORCE_SETUP" = "true" ]; then
             echo "Rebuilding because force_setup was requested"
-          elif git rev-parse --verify -q "$GITHUB_SHA^" >/dev/null; then
-            base=$(git rev-parse "$GITHUB_SHA^")
-            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then base="${{ github.event.pull_request.base.sha }}"; fi
-            if git diff --quiet "$base" "$GITHUB_SHA" -- '*.go' go.mod go.sum frontend build wails.json; then
-              if curl -fsSL --max-time 60 -o "$RUNNER_TEMP/release/YuveLauncher.exe" https://yuve.dev/installer/YuveLauncher.exe \
-                 && [ "$(head -c 2 "$RUNNER_TEMP/release/YuveLauncher.exe")" = "MZ" ]; then
-                rebuilt=0
-                echo "Reusing published YuveLauncher.exe (launcher code unchanged)"
-              else
-                echo "Published YuveLauncher.exe is missing; building it"
-              fi
+          elif [ -z "$published" ] || ! git cat-file -e "$published^{commit}" 2>/dev/null; then
+            echo "Rebuilding because the published launcher commit is unknown"
+          elif git diff --quiet "$published" "$GITHUB_SHA" -- '*.go' go.mod go.sum frontend build wails.json; then
+            if curl -fsSL --max-time 60 -o "$RUNNER_TEMP/release/YuveLauncher.exe" https://yuve.dev/installer/YuveLauncher.exe \
+               && [ "$(head -c 2 "$RUNNER_TEMP/release/YuveLauncher.exe")" = "MZ" ]; then
+              rebuilt=0
+              echo "Reusing published YuveLauncher.exe from $published (launcher code unchanged)"
             else
-              echo "Rebuilding because launcher code changed"
+              echo "Published YuveLauncher.exe is missing; building it"
             fi
           else
-            echo "Rebuilding because there is no previous commit"
+            echo "Rebuilding because launcher code changed since published commit $published"
           fi
           echo "rebuilt=$rebuilt" >> "$GITHUB_OUTPUT"
 
