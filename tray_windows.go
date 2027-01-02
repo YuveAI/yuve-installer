@@ -22,17 +22,11 @@ const (
 	wmLButtonUp     = 0x0202
 	wmLButtonDblClk = 0x0203
 	wmRButtonUp     = 0x0205
-	wmSize          = 0x0005
 	wmSysCommand    = 0x0112
-	wmTimer         = 0x0113
 	wmTrayCallback  = 0x8001
-	wmHideToTray    = 0x8002
 
-	scMinimize    = 0xF020
-	sizeRestored  = 0
-	sizeMinimized = 1
-	gwlpWndProc   = ^uintptr(3)  // GWLP_WNDPROC = -4
-	gwlExStyle    = ^uintptr(19) // GWL_EXSTYLE = -20
+	gwlpWndProc = ^uintptr(3)  // GWLP_WNDPROC = -4
+	gwlExStyle  = ^uintptr(19) // GWL_EXSTYLE = -20
 
 	swHide           = 0
 	swShowNoActivate = 4
@@ -40,11 +34,6 @@ const (
 
 	wsExLayered = 0x00080000
 	lwaAlpha    = 0x00000002
-
-	spiGetAnimation = 0x0048
-
-	timerHideMinimized = 1
-	minimizeAnimWaitMs = 280
 
 	dwmwaTransitionsForceDisabled = 3
 
@@ -70,6 +59,8 @@ const (
 	trayMenuShow = 1001
 	trayMenuQuit = 1002
 	trayIconID   = 1
+
+	trayWatchInterval = 200 * time.Millisecond
 )
 
 type notifyIconData struct {
@@ -126,11 +117,6 @@ type windowPlacement struct {
 	RcNormalPosition rect
 }
 
-type animationInfo struct {
-	CbSize      uint32
-	IMinAnimate int32
-}
-
 type msg struct {
 	HWnd    uintptr
 	Message uint32
@@ -183,9 +169,6 @@ var (
 	procSetWindowPos       = user32.NewProc("SetWindowPos")
 	procGetWindowLongPtr   = user32.NewProc("GetWindowLongPtrW")
 	procSetLayeredAlpha    = user32.NewProc("SetLayeredWindowAttributes")
-	procSetTimer           = user32.NewProc("SetTimer")
-	procKillTimer          = user32.NewProc("KillTimer")
-	procSystemParameters   = user32.NewProc("SystemParametersInfoW")
 	procDwmSetWindowAttr   = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 
 	placementMu      sync.Mutex
@@ -209,7 +192,6 @@ func (a *App) setupSystemTray(ctx context.Context) {
 	a.trayOnce.Do(func() {
 		go a.runNativeTray()
 		go a.hookMinimizeToTray(ctx)
-		go a.watchMinimize(ctx)
 	})
 }
 
@@ -500,28 +482,6 @@ func unhookMainWindow() {
 }
 
 func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
-	trayMu.Lock()
-	host := activeTray
-	trayMu.Unlock()
-	if host != nil && host.app.trayReady() && !host.app.isQuitting() {
-		switch msg {
-		case wmSize:
-			if wParam == sizeMinimized {
-				scheduleHideAfterMinimize(hwnd)
-			} else if wParam == sizeRestored {
-				cancelHideAfterMinimize(hwnd)
-			}
-		case wmTimer:
-			if wParam == timerHideMinimized {
-				cancelHideAfterMinimize(hwnd)
-				hideMinimizedWindow(hwnd)
-				return 0
-			}
-		case wmHideToTray:
-			scheduleHideAfterMinimize(hwnd)
-			return 0
-		}
-	}
 	hookMu.Lock()
 	prev := hookedPrev
 	hookMu.Unlock()
@@ -548,7 +508,6 @@ func rememberWindowPlacement() {
 	if hwnd == 0 {
 		return
 	}
-	cancelHideAfterMinimize(hwnd)
 	var wp windowPlacement
 	wp.Length = uint32(unsafe.Sizeof(wp))
 	ok, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
@@ -601,67 +560,6 @@ func refreshWindowLayout() {
 		0, 0, 0, 0,
 		swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged,
 	)
-}
-
-func hideMinimizedToTray() {
-	hwnd := mainWindowHandle()
-	if hwnd == 0 {
-		return
-	}
-	_, _, _ = procPostMessage.Call(hwnd, wmHideToTray, 0, 0)
-}
-
-func scheduleHideAfterMinimize(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	delay := uintptr(minimizeAnimWaitMs)
-	if !minimizeAnimationEnabled() {
-		delay = 1
-	}
-	_, _, _ = procSetTimer.Call(hwnd, timerHideMinimized, delay, 0)
-}
-
-func cancelHideAfterMinimize(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	_, _, _ = procKillTimer.Call(hwnd, timerHideMinimized)
-}
-
-func minimizeAnimationEnabled() bool {
-	info := animationInfo{CbSize: uint32(unsafe.Sizeof(animationInfo{}))}
-	ok, _, _ := procSystemParameters.Call(spiGetAnimation, uintptr(info.CbSize), uintptr(unsafe.Pointer(&info)), 0)
-	if ok == 0 {
-		return true
-	}
-	return info.IMinAnimate != 0
-}
-
-func hideMinimizedWindow(hwnd uintptr) {
-	if hwnd == 0 {
-		return
-	}
-	iconic, _, _ := procIsIconic.Call(hwnd)
-	visible, _, _ := procIsWindowVisible.Call(hwnd)
-	if iconic == 0 && visible == 0 {
-		return
-	}
-	var wp windowPlacement
-	wp.Length = uint32(unsafe.Sizeof(wp))
-	if ok, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp))); ok != 0 {
-		placementMu.Lock()
-		savedPlacement = wp
-		if savedPlacement.ShowCmd == 2 { // SW_SHOWMINIMIZED
-			savedPlacement.ShowCmd = swShow
-		}
-		savedPlacementOK = true
-		placementMu.Unlock()
-	}
-	// Clear the minimized state while the window is fully transparent, then
-	// hide it. The next Show can appear in place instead of flying back from
-	// the taskbar.
-	clearMinimizedHidden(hwnd)
 }
 
 func clearMinimizedHidden(hwnd uintptr) {

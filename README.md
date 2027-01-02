@@ -33,7 +33,7 @@ The list of utilities comes from [`catalog.json`](https://yuve.dev/installer/cat
 - Yuve Desktop is downloaded, checked against the SHA-256 in `latest.json`, unpacked and swapped into `<install folder>\desktop` atomically. A Start Menu shortcut is created.
 - Yuve Harness is installed as `Yuve Harness.exe` directly in the install folder, next to `YuveLauncher.exe`, and checked with `--version`. A Start Menu shortcut opens it. An older `<install folder>\harness` layout is still recognized and is lifted into the install folder on the next Harness install or update.
 - Downloads are verified before anything already installed is replaced, so a failed update leaves the previous version in place.
-- Closing or minimizing the window hides Yuve Launcher in the notification area and keeps it running. Click the tray icon to show the window again, or choose Quit to exit. Opening Yuve Launcher again restores the hidden window.
+- Closing the window hides Yuve Launcher in the notification area and keeps it running. Minimizing leaves the window on the taskbar. Click the tray icon to show the window again, or choose Quit to exit. Opening Yuve Launcher again restores the hidden window.
 
 ## Catalog options
 

@@ -2,12 +2,9 @@ package main
 
 import (
 	"context"
-	"time"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
-
-const trayWatchInterval = 200 * time.Millisecond
 
 func hideInsteadOfQuit(quitting, trayReady bool) bool {
 	return !quitting && trayReady
@@ -56,35 +53,6 @@ func (a *App) showFromTray() {
 	refreshWindowLayout()
 	runtime.WindowSetAlwaysOnTop(a.ctx, true)
 	runtime.WindowSetAlwaysOnTop(a.ctx, false)
-}
-
-func (a *App) watchMinimize(ctx context.Context) {
-	ticker := time.NewTicker(trayWatchInterval)
-	defer ticker.Stop()
-	hiddenFromMinimize := false
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			if a.isQuitting() {
-				return
-			}
-			if !a.trayReady() || a.ctx == nil {
-				continue
-			}
-			minimised := runtime.WindowIsMinimised(a.ctx)
-			if minimised && !hiddenFromMinimize {
-				// Let the minimize animation play, then hide into the tray.
-				hideMinimizedToTray()
-				hiddenFromMinimize = true
-				continue
-			}
-			if !minimised {
-				hiddenFromMinimize = false
-			}
-		}
-	}
 }
 
 func (a *App) quitFromTray() {

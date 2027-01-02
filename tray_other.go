@@ -14,6 +14,4 @@ func restoreWindowPlacement() {}
 
 func refreshWindowLayout() {}
 
-func hideMinimizedToTray() {}
-
 func prepareWindowForShow() {}
