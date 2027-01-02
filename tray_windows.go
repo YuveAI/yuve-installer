@@ -24,11 +24,35 @@ const (
 	wmRButtonUp     = 0x0205
 	wmSize          = 0x0005
 	wmSysCommand    = 0x0112
+	wmTimer         = 0x0113
 	wmTrayCallback  = 0x8001
+	wmHideToTray    = 0x8002
 
 	scMinimize    = 0xF020
+	sizeRestored  = 0
 	sizeMinimized = 1
-	gwlpWndProc   = ^uintptr(3) // GWLP_WNDPROC = -4
+	gwlpWndProc   = ^uintptr(3)  // GWLP_WNDPROC = -4
+	gwlExStyle    = ^uintptr(19) // GWL_EXSTYLE = -20
+
+	swHide           = 0
+	swShowNoActivate = 4
+	swShow           = 5
+
+	wsExLayered = 0x00080000
+	lwaAlpha    = 0x00000002
+
+	spiGetAnimation = 0x0048
+
+	timerHideMinimized = 1
+	minimizeAnimWaitMs = 280
+
+	dwmwaTransitionsForceDisabled = 3
+
+	swpNoSize       = 0x0001
+	swpNoMove       = 0x0002
+	swpNoZOrder     = 0x0004
+	swpNoActivate   = 0x0010
+	swpFrameChanged = 0x0020
 
 	nimAdd     = 0x00000000
 	nimDelete  = 0x00000002
@@ -86,6 +110,27 @@ type point struct {
 	Y int32
 }
 
+type rect struct {
+	Left   int32
+	Top    int32
+	Right  int32
+	Bottom int32
+}
+
+type windowPlacement struct {
+	Length           uint32
+	Flags            uint32
+	ShowCmd          uint32
+	PtMinPosition    point
+	PtMaxPosition    point
+	RcNormalPosition rect
+}
+
+type animationInfo struct {
+	CbSize      uint32
+	IMinAnimate int32
+}
+
 type msg struct {
 	HWnd    uintptr
 	Message uint32
@@ -106,31 +151,46 @@ var (
 	shell32  = windows.NewLazySystemDLL("shell32.dll")
 	kernel32 = windows.NewLazySystemDLL("kernel32.dll")
 
-	procRegisterClassEx  = user32.NewProc("RegisterClassExW")
-	procCreateWindowEx   = user32.NewProc("CreateWindowExW")
-	procDefWindowProc    = user32.NewProc("DefWindowProcW")
-	procDestroyWindow    = user32.NewProc("DestroyWindow")
-	procGetMessage       = user32.NewProc("GetMessageW")
-	procTranslateMessage = user32.NewProc("TranslateMessage")
-	procDispatchMessage  = user32.NewProc("DispatchMessageW")
-	procPostQuitMessage  = user32.NewProc("PostQuitMessage")
-	procPostMessage      = user32.NewProc("PostMessageW")
-	procLoadIcon         = user32.NewProc("LoadIconW")
-	procCreatePopupMenu  = user32.NewProc("CreatePopupMenu")
-	procAppendMenu       = user32.NewProc("AppendMenuW")
-	procTrackPopupMenu   = user32.NewProc("TrackPopupMenu")
-	procDestroyMenu      = user32.NewProc("DestroyMenu")
-	procSetForegroundWnd = user32.NewProc("SetForegroundWindow")
-	procGetCursorPos     = user32.NewProc("GetCursorPos")
-	procShellNotifyIcon  = shell32.NewProc("Shell_NotifyIconW")
-	procExtractIcon      = shell32.NewProc("ExtractIconW")
-	procGetModuleHandle  = kernel32.NewProc("GetModuleHandleW")
-	procEnumWindows      = user32.NewProc("EnumWindows")
-	procGetWindowPid     = user32.NewProc("GetWindowThreadProcessId")
-	procGetClassName     = user32.NewProc("GetClassNameW")
-	procIsWindowVisible  = user32.NewProc("IsWindowVisible")
-	procSetWindowLongPtr = user32.NewProc("SetWindowLongPtrW")
-	procCallWindowProc   = user32.NewProc("CallWindowProcW")
+	procRegisterClassEx    = user32.NewProc("RegisterClassExW")
+	procCreateWindowEx     = user32.NewProc("CreateWindowExW")
+	procDefWindowProc      = user32.NewProc("DefWindowProcW")
+	procDestroyWindow      = user32.NewProc("DestroyWindow")
+	procGetMessage         = user32.NewProc("GetMessageW")
+	procTranslateMessage   = user32.NewProc("TranslateMessage")
+	procDispatchMessage    = user32.NewProc("DispatchMessageW")
+	procPostQuitMessage    = user32.NewProc("PostQuitMessage")
+	procPostMessage        = user32.NewProc("PostMessageW")
+	procLoadIcon           = user32.NewProc("LoadIconW")
+	procCreatePopupMenu    = user32.NewProc("CreatePopupMenu")
+	procAppendMenu         = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu     = user32.NewProc("TrackPopupMenu")
+	procDestroyMenu        = user32.NewProc("DestroyMenu")
+	procSetForegroundWnd   = user32.NewProc("SetForegroundWindow")
+	procGetCursorPos       = user32.NewProc("GetCursorPos")
+	procShellNotifyIcon    = shell32.NewProc("Shell_NotifyIconW")
+	procExtractIcon        = shell32.NewProc("ExtractIconW")
+	procGetModuleHandle    = kernel32.NewProc("GetModuleHandleW")
+	procEnumWindows        = user32.NewProc("EnumWindows")
+	procGetWindowPid       = user32.NewProc("GetWindowThreadProcessId")
+	procGetClassName       = user32.NewProc("GetClassNameW")
+	procIsWindowVisible    = user32.NewProc("IsWindowVisible")
+	procSetWindowLongPtr   = user32.NewProc("SetWindowLongPtrW")
+	procCallWindowProc     = user32.NewProc("CallWindowProcW")
+	procShowWindow         = user32.NewProc("ShowWindow")
+	procIsIconic           = user32.NewProc("IsIconic")
+	procGetWindowPlacement = user32.NewProc("GetWindowPlacement")
+	procSetWindowPlacement = user32.NewProc("SetWindowPlacement")
+	procSetWindowPos       = user32.NewProc("SetWindowPos")
+	procGetWindowLongPtr   = user32.NewProc("GetWindowLongPtrW")
+	procSetLayeredAlpha    = user32.NewProc("SetLayeredWindowAttributes")
+	procSetTimer           = user32.NewProc("SetTimer")
+	procKillTimer          = user32.NewProc("KillTimer")
+	procSystemParameters   = user32.NewProc("SystemParametersInfoW")
+	procDwmSetWindowAttr   = windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
+
+	placementMu      sync.Mutex
+	savedPlacement   windowPlacement
+	savedPlacementOK bool
 
 	trayMu      sync.Mutex
 	activeTray  *trayHost
@@ -445,15 +505,21 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	trayMu.Unlock()
 	if host != nil && host.app.trayReady() && !host.app.isQuitting() {
 		switch msg {
-		case wmSysCommand:
-			if wParam&0xFFF0 == scMinimize {
-				host.app.hideToTray(host.app.ctx)
-				return 0
-			}
 		case wmSize:
 			if wParam == sizeMinimized {
-				host.app.hideToTray(host.app.ctx)
+				scheduleHideAfterMinimize(hwnd)
+			} else if wParam == sizeRestored {
+				cancelHideAfterMinimize(hwnd)
 			}
+		case wmTimer:
+			if wParam == timerHideMinimized {
+				cancelHideAfterMinimize(hwnd)
+				hideMinimizedWindow(hwnd)
+				return 0
+			}
+		case wmHideToTray:
+			scheduleHideAfterMinimize(hwnd)
+			return 0
 		}
 	}
 	hookMu.Lock()
@@ -465,4 +531,182 @@ func mainWindowProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	}
 	ret, _, _ := procCallWindowProc.Call(prev, hwnd, msg, wParam, lParam)
 	return ret
+}
+
+func mainWindowHandle() uintptr {
+	hookMu.Lock()
+	hwnd := hookedHwnd
+	hookMu.Unlock()
+	if hwnd != 0 {
+		return hwnd
+	}
+	return findMainWindow()
+}
+
+func rememberWindowPlacement() {
+	hwnd := mainWindowHandle()
+	if hwnd == 0 {
+		return
+	}
+	cancelHideAfterMinimize(hwnd)
+	var wp windowPlacement
+	wp.Length = uint32(unsafe.Sizeof(wp))
+	ok, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp)))
+	if ok == 0 {
+		return
+	}
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	if iconic != 0 {
+		return
+	}
+	placementMu.Lock()
+	savedPlacement = wp
+	savedPlacementOK = true
+	placementMu.Unlock()
+}
+
+func restoreWindowPlacement() {
+	hwnd := mainWindowHandle()
+	if hwnd == 0 {
+		return
+	}
+	placementMu.Lock()
+	saved := savedPlacement
+	ok := savedPlacementOK
+	placementMu.Unlock()
+	if !ok {
+		return
+	}
+	var current windowPlacement
+	current.Length = uint32(unsafe.Sizeof(current))
+	if got, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&current))); got == 0 {
+		return
+	}
+	current.RcNormalPosition = saved.RcNormalPosition
+	visible, _, _ := procIsWindowVisible.Call(hwnd)
+	if visible == 0 {
+		current.ShowCmd = swHide
+	}
+	_, _, _ = procSetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&current)))
+}
+
+func refreshWindowLayout() {
+	hwnd := mainWindowHandle()
+	if hwnd == 0 {
+		return
+	}
+	_, _, _ = procSetWindowPos.Call(
+		hwnd,
+		0,
+		0, 0, 0, 0,
+		swpNoMove|swpNoSize|swpNoZOrder|swpNoActivate|swpFrameChanged,
+	)
+}
+
+func hideMinimizedToTray() {
+	hwnd := mainWindowHandle()
+	if hwnd == 0 {
+		return
+	}
+	_, _, _ = procPostMessage.Call(hwnd, wmHideToTray, 0, 0)
+}
+
+func scheduleHideAfterMinimize(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	delay := uintptr(minimizeAnimWaitMs)
+	if !minimizeAnimationEnabled() {
+		delay = 1
+	}
+	_, _, _ = procSetTimer.Call(hwnd, timerHideMinimized, delay, 0)
+}
+
+func cancelHideAfterMinimize(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	_, _, _ = procKillTimer.Call(hwnd, timerHideMinimized)
+}
+
+func minimizeAnimationEnabled() bool {
+	info := animationInfo{CbSize: uint32(unsafe.Sizeof(animationInfo{}))}
+	ok, _, _ := procSystemParameters.Call(spiGetAnimation, uintptr(info.CbSize), uintptr(unsafe.Pointer(&info)), 0)
+	if ok == 0 {
+		return true
+	}
+	return info.IMinAnimate != 0
+}
+
+func hideMinimizedWindow(hwnd uintptr) {
+	if hwnd == 0 {
+		return
+	}
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	visible, _, _ := procIsWindowVisible.Call(hwnd)
+	if iconic == 0 && visible == 0 {
+		return
+	}
+	var wp windowPlacement
+	wp.Length = uint32(unsafe.Sizeof(wp))
+	if ok, _, _ := procGetWindowPlacement.Call(hwnd, uintptr(unsafe.Pointer(&wp))); ok != 0 {
+		placementMu.Lock()
+		savedPlacement = wp
+		if savedPlacement.ShowCmd == 2 { // SW_SHOWMINIMIZED
+			savedPlacement.ShowCmd = swShow
+		}
+		savedPlacementOK = true
+		placementMu.Unlock()
+	}
+	// Clear the minimized state while the window is fully transparent, then
+	// hide it. The next Show can appear in place instead of flying back from
+	// the taskbar.
+	clearMinimizedHidden(hwnd)
+}
+
+func clearMinimizedHidden(hwnd uintptr) {
+	ex, _, _ := procGetWindowLongPtr.Call(hwnd, gwlExStyle)
+	addedLayer := ex&wsExLayered == 0
+	if addedLayer {
+		_, _, _ = procSetWindowLongPtr.Call(hwnd, gwlExStyle, ex|wsExLayered)
+	}
+	_, _, _ = procSetLayeredAlpha.Call(hwnd, 0, 0, lwaAlpha)
+	_, _, _ = procShowWindow.Call(hwnd, swShowNoActivate)
+	_, _, _ = procShowWindow.Call(hwnd, swHide)
+	if addedLayer {
+		_, _, _ = procSetWindowLongPtr.Call(hwnd, gwlExStyle, ex)
+	} else {
+		_, _, _ = procSetLayeredAlpha.Call(hwnd, 0, 255, lwaAlpha)
+	}
+}
+
+func prepareWindowForShow() {
+	hwnd := mainWindowHandle()
+	if hwnd == 0 {
+		return
+	}
+	setWindowTransitions(hwnd, false)
+	iconic, _, _ := procIsIconic.Call(hwnd)
+	if iconic != 0 {
+		clearMinimizedHidden(hwnd)
+	}
+	restoreWindowPlacement()
+	refreshWindowLayout()
+	// Re-enable transitions after the first painted frame so a later minimize
+	// still animates into the taskbar.
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		setWindowTransitions(hwnd, true)
+	}()
+}
+
+func setWindowTransitions(hwnd uintptr, enabled bool) {
+	if hwnd == 0 || procDwmSetWindowAttr.Find() != nil {
+		return
+	}
+	var disable uint32 = 1
+	if enabled {
+		disable = 0
+	}
+	_, _, _ = procDwmSetWindowAttr.Call(hwnd, dwmwaTransitionsForceDisabled, uintptr(unsafe.Pointer(&disable)), 4)
 }

@@ -320,7 +320,7 @@ button { font: inherit; color: inherit; }
 .menu button:hover, .menu button:focus-visible { background: #223033; outline: none; }
 .menu .danger { color: var(--danger); }
 
-.app { filter: blur(0px); transition: filter 320ms ease; }
+.app { transition: filter 320ms ease; }
 .locked .app { filter: blur(8px); pointer-events: none; user-select: none; }
 
 .toast { position: fixed; z-index: 40; }
@@ -358,9 +358,9 @@ button { font: inherit; color: inherit; }
   opacity: 0;
   transition: opacity 300ms ease;
 }
-.locked .gate { visibility: visible; pointer-events: auto; transition: none; }
-.locked .gate-scrim { opacity: 1; transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1); }
-.locked .modal {
+.locked #gate { visibility: visible; pointer-events: auto; transition: none; }
+.locked #gate .gate-scrim { opacity: 1; transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1); }
+.locked #gate .modal {
   opacity: 1;
   transition: opacity 280ms cubic-bezier(0.16, 1, 0.3, 1);
 }
