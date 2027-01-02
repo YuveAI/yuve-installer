@@ -2,84 +2,90 @@ package main
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"time"
 
-	"github.com/getlantern/systray"
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 )
 
-type TrayApp struct {
-	app *App
-	quitChan chan struct{}
-}
+const trayWatchInterval = 200 * time.Millisecond
 
-func (a *App) setupSystemTray(ctx context.Context) {
-	a.quitChan = make(chan struct{})
-	go systray.Run(func() {
-		app := &TrayApp{app: a, quitChan: a.quitChan}
-		app.onReady(ctx)
-	}, app.onExit)
-}
-
-func (t *TrayApp) onReady(ctx context.Context) {
-	systray.SetTooltip("Yuve Launcher")
-
-	// Load the app icon from the embedded assets.
-	// The icons are stored in the same directory as the executable in the build.
-	iconPath := filepath.Join("build", "windows", "icon.ico")
-	if _, err := os.Stat(iconPath); err == nil {
-		icon, err := os.Open(iconPath)
-		if err == nil {
-			systray.SetIcon(mustReadAll(icon))
-			icon.Close()
-		}
-	}
-
-	mShow := systray.AddMenuItem("Показать Yuve Launcher", "Развернуть окно")
-	systray.AddSeparator()
-	mQuit := systray.AddMenuItem("Выйти", "Полностью завершить работу")
-
-	go func() {
-		for {
-			select {
-			case <-mShow.ClickedCh:
-				runtime.WindowShow(t.app.ctx)
-				runtime.WindowUnminimise(t.app.ctx)
-			case <-mQuit.ClickedCh:
-				close(t.quitChan)
-				systray.Quit()
-				return
-			}
-		}
-	}()
-}
-
-func (t *TrayApp) onExit() {
-	// Cleanup if needed
+func hideInsteadOfQuit(quitting, trayReady bool) bool {
+	return !quitting && trayReady
 }
 
 func (a *App) isQuitting() bool {
-	if a.quitChan == nil {
+	return a.quitting.Load()
+}
+
+func (a *App) markQuitting() {
+	a.quitting.Store(true)
+}
+
+func (a *App) trayReady() bool {
+	return a.trayAlive.Load()
+}
+
+func (a *App) onBeforeClose(ctx context.Context) bool {
+	if !hideInsteadOfQuit(a.isQuitting(), a.trayReady()) {
 		return false
 	}
-	select {
-	case <-a.quitChan:
-		return true
-	default:
-		return false
+	a.hideToTray(ctx)
+	return true
+}
+
+func (a *App) hideToTray(ctx context.Context) {
+	if ctx == nil {
+		ctx = a.ctx
+	}
+	if ctx == nil {
+		return
+	}
+	runtime.WindowHide(ctx)
+}
+
+func (a *App) showFromTray() {
+	if a.ctx == nil || a.isQuitting() {
+		return
+	}
+	runtime.WindowUnminimise(a.ctx)
+	runtime.WindowShow(a.ctx)
+	runtime.WindowSetAlwaysOnTop(a.ctx, true)
+	runtime.WindowSetAlwaysOnTop(a.ctx, false)
+}
+
+func (a *App) watchMinimize(ctx context.Context) {
+	ticker := time.NewTicker(trayWatchInterval)
+	defer ticker.Stop()
+	hiddenFromMinimize := false
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if a.isQuitting() {
+				return
+			}
+			if !a.trayReady() || a.ctx == nil {
+				continue
+			}
+			minimised := runtime.WindowIsMinimised(a.ctx)
+			if minimised && !hiddenFromMinimize {
+				runtime.WindowHide(a.ctx)
+				runtime.WindowUnminimise(a.ctx)
+				hiddenFromMinimize = true
+				continue
+			}
+			if !minimised {
+				hiddenFromMinimize = false
+			}
+		}
 	}
 }
 
-func mustReadAll(f *os.File) []byte {
-	info, err := f.Stat()
-	if err != nil {
-		return nil
+func (a *App) quitFromTray() {
+	a.markQuitting()
+	a.stopSystemTray()
+	if a.ctx != nil {
+		runtime.Quit(a.ctx)
 	}
-	data := make([]byte, info.Size())
-	n, err := f.Read(data)
-	if err != nil && n == 0 {
-		return nil
-	}
-	return data[:n]
 }

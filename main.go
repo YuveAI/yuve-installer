@@ -39,12 +39,18 @@ func main() {
 		AssetServer:      &assetserver.Options{Assets: assets},
 		OnStartup:        app.startup,
 		OnDomReady:       showWindow,
-		OnBeforeClose: func(ctx context.Context) bool {
-			// Return true if the app is not quitting, to prevent the window from closing.
-			return !app.isQuitting()
+		OnBeforeClose:    app.onBeforeClose,
+		OnShutdown: func(context.Context) {
+			app.stopSystemTray()
+			app.account.Cancel()
 		},
-		OnShutdown:       func(context.Context) { app.account.Cancel() },
-		Bind:             []interface{}{app},
+		Bind: []interface{}{app},
+		SingleInstanceLock: &options.SingleInstanceLock{
+			UniqueId: "dev.yuve.launcher",
+			OnSecondInstanceLaunch: func(options.SecondInstanceData) {
+				app.showFromTray()
+			},
+		},
 		Windows: &windows.Options{
 			Theme: windows.Dark,
 		},

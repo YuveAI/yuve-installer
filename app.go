@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
@@ -30,6 +31,10 @@ type App struct {
 	cat *catalog.Catalog
 
 	updatedFrom string
+
+	quitting  atomic.Bool
+	trayAlive atomic.Bool
+	trayOnce  sync.Once
 }
 
 // State is the full UI state.
