@@ -248,31 +248,37 @@ jobs:
             $bmp.Dispose()
             Write-Host "Saved $(Split-Path -Leaf $dest) ($($ww)x$($wh))"
           }
-          function Assert-SingleExe([string]$harnessDir) {
-            $items = @(Get-ChildItem -LiteralPath $harnessDir -Force)
+          function Assert-HarnessInstalled([string]$installDir, [string]$legacyDir) {
+            $exePath = Join-Path $installDir 'Yuve Harness.exe'
+            $items = @(Get-ChildItem -LiteralPath $installDir -Force)
             $listing = $items | ForEach-Object { "$($_.Name) ($($_.Length) bytes)" }
-            Write-Host "harness install folder listing: $($listing -join ', ')"
+            Write-Host "install folder listing: $($listing -join ', ')"
             Set-Content -LiteralPath (Join-Path $shotsDir 'install-folder-listing.txt') -Value ($listing -join [Environment]::NewLine)
-            if ($items.Count -ne 1 -or $items[0].Name -ne 'Yuve Harness.exe') {
-              throw "Expected ONLY 'Yuve Harness.exe' in $harnessDir, found: $($listing -join ', ')"
+            if (-not (Test-Path -LiteralPath $exePath)) {
+              throw "Expected Yuve Harness.exe in $installDir, found: $($listing -join ', ')"
+            }
+            if (Test-Path -LiteralPath $legacyDir) {
+              $legacyItems = @(Get-ChildItem -LiteralPath $legacyDir -Force | ForEach-Object { $_.Name })
+              throw "legacy harness folder still exists at $legacyDir : $($legacyItems -join ', ')"
             }
           }
 
           $harnessDir = Join-Path $dir 'harness'
           $shared = Join-Path $env:USERPROFILE '.yuve'
-          $harnessExe = Join-Path $harnessDir 'Yuve Harness.exe'
+          $harnessExe = Join-Path $dir 'Yuve Harness.exe'
           $lnk = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Yuve Harness.lnk'
           $yuve = Join-Path $env:LOCALAPPDATA 'Yuve\bin\yuve.cmd'
 
           # 1. Fresh profile install through the launcher
           if (Test-Path -LiteralPath $harnessDir) { Remove-Item -LiteralPath $harnessDir -Recurse -Force }
+          if (Test-Path -LiteralPath $harnessExe) { Remove-Item -LiteralPath $harnessExe -Force }
           $sw = [Diagnostics.Stopwatch]::StartNew()
           $code = Invoke-Setup @('--install', 'yuve-harness', '--dir', $dir, '--silent')
           $sw.Stop()
           Write-Host ("fresh harness install exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
           if ($code -ne 0) { throw "fresh harness install exited with $code" }
           if ($sw.Elapsed.TotalSeconds -gt 60) { throw ("fresh install took {0:n1}s, exceeding 60s limit" -f $sw.Elapsed.TotalSeconds) }
-          Assert-SingleExe $harnessDir
+          Assert-HarnessInstalled $dir $harnessDir
           if (-not (Test-Path -LiteralPath $yuve)) { throw "yuve.cmd missing at $yuve" }
           & $yuve --version
           if ($LASTEXITCODE -ne 0) { throw "yuve --version exited with $LASTEXITCODE" }
@@ -343,7 +349,9 @@ jobs:
 
           $code = Invoke-Setup @('--uninstall', 'yuve-harness', '--silent')
           if ($code -ne 0) { throw "harness uninstall exited with $code" }
+          if (Test-Path -LiteralPath $harnessExe) { throw "Yuve Harness.exe still exists after uninstall: $harnessExe" }
           if (Test-Path -LiteralPath $harnessDir) { throw 'harness directory still exists after uninstall' }
+          if (-not (Test-Path -LiteralPath $dir)) { throw "install folder was removed by harness uninstall: $dir" }
 
           # 4. Real 0.2.3 folder install, then launcher upgrade
           # The published 0.2.3 release was pruned from the edge, so the test serves
@@ -386,7 +394,7 @@ jobs:
           Write-Host ("upgrade from 0.2.3 exit code: {0}, elapsed: {1:n1}s" -f $code, $sw.Elapsed.TotalSeconds)
           if ($code -ne 0) { throw "upgrade install exited with $code" }
           if ($sw.Elapsed.TotalSeconds -gt 60) { throw ("upgrade took {0:n1}s, exceeding 60s limit" -f $sw.Elapsed.TotalSeconds) }
-          Assert-SingleExe $harnessDir
+          Assert-HarnessInstalled $dir $harnessDir
           if ((Get-Content -LiteralPath $memFile -Raw).Trim() -ne 'keep-user-memory-intact') { throw 'Migration touched ~/.yuve/MEMORY.md!' }
           $movedMarker = Join-Path $shared 'memories\legacy-marker.txt'
           $backupMarker = Join-Path $shared 'legacy-harness-home\memories\legacy-marker.txt'
@@ -429,9 +437,11 @@ jobs:
 
           $code = Invoke-Setup @('--uninstall', 'yuve-harness', '--silent')
           if ($code -ne 0) { throw "harness uninstall exited with $code" }
+          if (Test-Path -LiteralPath $harnessExe) { throw "Yuve Harness.exe still exists after uninstall: $harnessExe" }
           if (Test-Path -LiteralPath $harnessDir) { throw 'harness directory still exists after uninstall' }
           if (Test-Path -LiteralPath $lnk) { throw 'Harness Start Menu shortcut still exists after uninstall' }
-          Write-Host 'harness uninstall removed the harness directory'
+          if (-not (Test-Path -LiteralPath $dir)) { throw "install folder was removed by harness uninstall: $dir" }
+          Write-Host 'harness uninstall removed Yuve Harness.exe and the legacy harness folder'
 
       - uses: actions/upload-artifact@v4
         if: always()
